@@ -48,8 +48,21 @@ function classifyLane(title) {
 const NE_RE = /(,\s*(MA|NH|RI|CT|ME|VT)\b)|\b(massachusetts|new hampshire|rhode island|connecticut|maine|vermont|boston|cambridge|worcester|providence|hartford|new haven|manchester,? nh|portland,? me|burlington,? vt|new england|us northeast|north ?east)\b/i;
 const REMOTE_RE = /\b(remote|flexible|anywhere|work from home|wfh)\b/i;
 const NON_US_RE = /\b(india|israel|ireland|united kingdom|uk|london|canada|toronto|germany|france|netherlands|spain|poland|brazil|mexico|philippines|australia|singapore|japan|china|ecuador|argentina|colombia|bengaluru|bangalore|tel aviv|dublin|emea|apac|latam|europe|asia|africa|south america|oceania)\b/i;
-function locationOk(loc) {
+// US states and codes outside New England. "Pikeville, Kentucky, United States" or a title
+// like "Field Service Engineer (Field: Pittsburgh, PA)" must not pass as nationwide/remote.
+const OTHER_STATES_RE = /\b(alabama|alaska|arizona|arkansas|california|colorado|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maryland|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|south carolina|south dakota|tennessee|texas|utah|virginia|washington|west virginia|wisconsin|wyoming|puerto rico)\b|,\s*(AL|AK|AZ|AR|CA|CO|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|MD|MI|MN|MS|MO|MT|NE|NV|NJ|NM|NY|NC|ND|OH|OK|OR|PA|SC|SD|TN|TX|UT|VA|WA|WV|WI|WY|PR|DC)\b/;
+const OTHER_STATES_RE_I = new RegExp(OTHER_STATES_RE.source.split('|,')[0], 'i');
+const NON_US_TITLE_RE = /\b(scotland|england|united kingdom|uk|leeds|birmingham|bristol|london|ireland|germany|canada|india|mexico|emea|apac|latam|europe)\b/i;
+// For job titles: a non-New England place named in the title means the job is there.
+function titlePlaceOk(title) {
+  const t = title || '';
+  if (NE_RE.test(t)) return true;
+  return !(OTHER_STATES_RE_I.test(t) || OTHER_STATES_RE.test(t) || NON_US_TITLE_RE.test(t));
+}
+function locationOk(loc, title) {
   const l = loc || '';
+  if (title !== undefined && !titlePlaceOk(title)) return false;
+  if (!NE_RE.test(l) && (OTHER_STATES_RE_I.test(l) || OTHER_STATES_RE.test(l))) return false;
   if (NE_RE.test(l)) return true;
   if (REMOTE_RE.test(l) && !NON_US_RE.test(l)) return true;
   if (/\b(united states|usa|us|north america)\b/i.test(l) && !NON_US_RE.test(l) && !/,\s*[A-Z]{2}\b/.test(l)) return true; // "United States" nationwide
@@ -322,4 +335,4 @@ function sourcesStatus() {
   };
 }
 
-module.exports = { getExtraSources, sourcesStatus, targetJobs, discoverCompany, fetchBoards, byLane, ATS, classifyLane, locationOk };
+module.exports = { titlePlaceOk, getExtraSources, sourcesStatus, targetJobs, discoverCompany, fetchBoards, byLane, ATS, classifyLane, locationOk };

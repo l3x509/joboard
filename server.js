@@ -286,7 +286,7 @@ async function fetchLaneFromAdzuna(laneKey) {
   }
   // Drop titles that fit none of the lanes (truck drivers, data scientists, facilities techs…)
   // so they don't take the slots of real matches. Same title rules the other sources use.
-  const onTopic = merged.filter(j => sources.classifyLane(j.title));
+  const onTopic = merged.filter(j => sources.classifyLane(j.title) && sources.titlePlaceOk(j.title));
   onTopic.sort((a, b) => new Date(b.created) - new Date(a.created));
   return onTopic.slice(0, LANE_CAP);
 }

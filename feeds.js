@@ -69,7 +69,7 @@ function queued(fn, gap = 350) {
   tail = run.then(() => new Promise(r => setTimeout(r, gap)), () => new Promise(r => setTimeout(r, gap)));
   return run;
 }
-async function http(url, opts = {}) {
+async function http(url, opts = {}, gap = 350) {
   return queued(async () => {
     const res = await fetch(url, { timeout: 20000, ...opts, headers: { 'User-Agent': UA, Accept: 'application/json', ...(opts.headers || {}) } });
     const text = await res.text();
@@ -79,7 +79,7 @@ async function http(url, opts = {}) {
       e.status = res.status; throw e;
     }
     try { return JSON.parse(text); } catch (_) { throw new Error('Not JSON: ' + text.slice(0, 80)); }
-  });
+  }, gap);
 }
 
 function strip(html) {
@@ -100,7 +100,7 @@ function fresh(j) {
   return !Number.isFinite(t) || Date.now() - t < MAX_AGE_DAYS * DAY;
 }
 // Keep a job if it fits a lane by title and is in New England / remote-US.
-function keep(j) { return j.url && classifyLane(j.title) && locationOk(j.location) && fresh(j); }
+function keep(j) { return j.url && classifyLane(j.title) && locationOk(j.location, j.title) && fresh(j); }
 
 // ---------------------------------------------------------------------------
 // Workday career sites (no key). Most big hospitals and device makers use Workday.
@@ -138,12 +138,14 @@ function workdayPosted(s) {
   const m = t.match(/(\d+)\+?\s*days?/);
   return m ? new Date(Date.now() - Number(m[1]) * DAY).toISOString() : null;
 }
+// Workday rate-limits fast callers (HTTP 429), so go slowly and back off once on 429.
 async function workdaySearch(c, searchText, limit = 20) {
-  countCall('workday');
-  return http(`https://${c.host}/wday/cxs/${c.tenant}/${c.site}/jobs`, {
+  const call = () => { countCall('workday'); return http(`https://${c.host}/wday/cxs/${c.tenant}/${c.site}/jobs`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept-Language': 'en-US' },
     body: JSON.stringify({ appliedFacets: {}, limit, offset: 0, searchText }),
-  });
+  }, 1500); };
+  try { return await call(); }
+  catch (e) { if (e.status !== 429) throw e; await new Promise(r => setTimeout(r, 20000)); return call(); }
 }
 async function fetchWorkday() {
   const out = [], perTenant = [];
