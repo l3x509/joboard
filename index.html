@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ops Board — Job Search</title>
 <style>
   :root {
@@ -691,13 +692,86 @@
   }
   @keyframes flash-in { 0% { background: var(--teal-dim); } 100% { background: var(--panel); } }
 
+
+  /* ===== Today, ranking labels, top bar menu, pipeline ===== */
+  .topbar-title { white-space: nowrap; }
+  .api-status { white-space: nowrap; }
+  .match { display: inline-block; font-family: var(--mono); font-size: 10px; letter-spacing: .05em; text-transform: uppercase; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--line); color: var(--text-faint); }
+  .match.strong { color: var(--green); border-color: var(--green); background: rgba(70,190,120,.08); }
+  .match.good { color: var(--amber); border-color: var(--amber); }
+  .tk-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0 22px; }
+  .tk { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .tk-big { font-family: var(--mono); font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .tk-big small { font-size: 14px; color: var(--text-faint); }
+  .tk-label { font-size: 13px; color: var(--text); margin-top: 2px; }
+  .tk-sub { font-size: 11.5px; color: var(--text-faint); margin-top: 4px; }
+  .tk.good .tk-big { color: var(--green); } .tk.warn .tk-big { color: var(--amber); }
+  .tk-bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 7px; overflow: hidden; }
+  .tk-bar span { display: block; height: 100%; background: var(--amber); }
+  .tk.good .tk-bar span { background: var(--green); }
+  .today-h { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); font-weight: 400; margin: 18px 0 8px; display: flex; gap: 8px; align-items: center; }
+  .today-h span { color: var(--text-faint); }
+  .today-note { font-size: 12px; color: var(--text-faint); margin: -2px 0 6px; }
+  .tq-top { display: flex; gap: 8px; align-items: center; margin-bottom: 5px; }
+  .tq-lane { font-family: var(--mono); font-size: 10px; color: var(--text-faint); text-transform: uppercase; letter-spacing: .05em; }
+  .tq-new { font-family: var(--mono); font-size: 10px; color: var(--teal); }
+  .tq-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 4px; }
+  .tq-chip { font-size: 11.5px; color: var(--text-faint); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
+  .tq-chip.good { color: var(--green); border-color: rgba(70,190,120,.5); }
+  .tq-chip.bad { color: var(--red); border-color: rgba(220,80,80,.5); }
+  .tq-why { font-size: 12px; color: var(--text-faint); margin-bottom: 4px; }
+  .tf-item { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--amber-dim, var(--line)); border-radius: 6px; margin-bottom: 8px; background: var(--panel); }
+  .tf-main { display: grid; gap: 2px; min-width: 0; } .tf-main a { color: var(--text); }
+  .tf-main span { font-size: 12px; color: var(--text-faint); }
+  .tf-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .curated-strip.on-today .curated-strip-head, .curated-strip.on-today .curated-cards { display: none; }
+  .curated-strip.on-today { padding: 0 20px; border-bottom: none; }
+  .curated-strip.on-today .health-banner:not([hidden]) { margin: 10px 0; }
+  .src-dot { width: 12px; height: 12px; border-radius: 50%; border: none; padding: 0; cursor: pointer; background: var(--text-faint); flex: 0 0 auto; }
+  .src-dot.ok { background: var(--green); } .src-dot.warn { background: var(--amber); } .src-dot.bad { background: var(--red); box-shadow: 0 0 0 3px rgba(220,80,80,.25); }
+  .tb-more { position: relative; }
+  .tb-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; background: var(--rail); border: 1px solid var(--line); border-radius: 8px; padding: 6px; display: grid; gap: 4px; min-width: 230px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  .tb-menu[hidden] { display: none; }
+  .tb-menu .tb-btn { width: 100%; text-align: left; }
+  .pipe { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .pipe-cell { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; text-align: center; }
+  .pipe-cell b { display: block; font-family: var(--mono); font-size: 20px; color: var(--text); }
+  .pipe-cell span { font-size: 11px; color: var(--text-faint); }
+  .pipe-cell.interview b, .pipe-cell.offer b { color: var(--green); }
+  .pipe-note { grid-column: 1 / -1; font-size: 11.5px; color: var(--text-faint); margin-top: 2px; }
+  .pipe-note a { color: var(--amber); }
+  .tracker-add { padding: 0 10px; margin-bottom: 6px; }
+  .tracker-add > summary { cursor: pointer; font-family: var(--mono); font-size: 11px; color: var(--text-faint); padding: 6px 4px; }
+  .tracker-add[open] > summary { color: var(--text); }
+  .tracker-foot { padding: 8px 12px; border-top: 1px solid var(--line); }
+  /* Narrow screens and phones: one column — top bar, nav as a scrolling row, then the page,
+     then the pipeline. Today is the screen to use between site visits. */
   @media (max-width: 1099px) {
-    body::before {
-      content: "This dashboard is built for a desktop screen — widen your window or view on a laptop/desktop for the full layout.";
-      display: flex; align-items: center; justify-content: center; height: 100vh; padding: 40px;
-      font-family: var(--mono); font-size: 13px; color: var(--text-dim); text-align: center; line-height: 1.7;
-    }
-    .shell { display: none; }
+    .shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; height: auto; min-height: 100vh; min-width: 0; }
+    .topbar, .curated-strip, .nav-rail, .main, .tracker-rail { grid-column: 1 / -1; }
+    .topbar { flex-wrap: wrap; height: auto; padding: 8px 12px; gap: 8px; position: sticky; top: 0; z-index: 40; }
+    .topbar-right { flex-wrap: wrap; gap: 6px; }
+    .topbar-clock, #clockTime { display: none; }
+    .tb-btn { padding: 7px 10px; }
+    .curated-strip { padding: 10px 12px; }
+    .curated-strip.on-today { padding: 0 12px; }
+    .nav-rail { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 8px 10px; border-right: none; border-bottom: 1px solid var(--line); }
+    .nav-rail .nav-item { flex: 0 0 auto; white-space: nowrap; border: 1px solid var(--line); border-radius: 18px; padding: 6px 12px; }
+    .nav-rail .nav-item .nav-num { display: none; }
+    .nav-rail .nav-section:not(.toggle), .nav-rail .nav-divider, .nav-rail .nav-footnote { display: none; }
+    .nav-rail .nav-section.toggle { flex: 0 0 auto; white-space: nowrap; border: 1px dashed var(--line); border-radius: 18px; padding: 6px 12px; }
+    .main { overflow: visible; padding: 14px 14px 30px; }
+    .tracker-rail { border-left: none; border-top: 1px solid var(--line); overflow: visible; }
+    .tk-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tf-item { flex-direction: column; align-items: stretch; }
+    .tf-actions { justify-content: flex-start; }
+    .posting-actions { flex-wrap: wrap; gap: 8px; }
+    .posting-actions > * { min-height: 34px; }
+    .filter-bar { flex-wrap: wrap; }
+  }
+  @media (max-width: 520px) {
+    .mode-switch, #openScoutBtn, .api-status { display: none; }
+    .topbar-title { font-size: 14px; }
   }
 </style>
 </head>
@@ -706,8 +780,7 @@
 <div class="shell">
   <div class="topbar">
     <div class="topbar-left">
-      <span class="topbar-eyebrow">Ops Board</span>
-      <span class="topbar-title">Dulex's Ops Board</span>
+      <span class="topbar-title">Ops Board</span>
       <div class="mode-switch" role="tablist" aria-label="Board mode">
         <button role="tab" data-mode="jobs" aria-selected="true">Jobs</button>
         <button role="tab" data-mode="biz" aria-selected="false">Business</button>
@@ -717,11 +790,17 @@
       <span class="api-status job-only" id="apiStatus">Checking connection…</span>
       <span class="api-status biz-only" id="bizStatus">Business data not refreshed yet</span>
       <button class="tb-btn biz-only" id="bizRefreshBtn" title="Free: pulls the latest feed items, reloads hot finds, Show HN launches, your last signal search and the AI spend meter. Never starts a paid AI call.">🔄 Refresh Business</button>
-      <button class="tb-btn job-only" id="fetchLiveBtn">🔄 Refresh Live</button>
-      <button class="tb-btn job-only" id="searchEverywhereBtn" title="Re-pulls every source now (company career sites, USAJOBS, Jooble, remote boards) and runs JSearch (Google Jobs: LinkedIn, Indeed, Glassdoor, ZipRecruiter) if its key is set. JSearch uses its small free monthly quota, so it only runs when you click this.">🌐 Search Everywhere</button>
-      <button class="tb-btn job-only" id="checkAllBtn">⚡ Check All Boards</button>
+      <button class="src-dot job-only" id="srcDot" title="Source status" aria-label="Source status"></button>
+      <button class="tb-btn job-only" id="fetchLiveBtn" title="Reload the board with the latest saved results from every source">🔄 Refresh</button>
+      <div class="tb-more job-only">
+        <button class="tb-btn" id="moreBtn" aria-haspopup="menu" aria-expanded="false" title="More ways to search">⋯ More</button>
+        <div class="tb-menu" id="moreMenu" role="menu" hidden>
+          <button class="tb-btn" role="menuitem" id="searchEverywhereBtn" title="Re-pulls every source now (company career sites, USAJOBS, Jooble, remote boards) and runs JSearch (Google Jobs: LinkedIn, Indeed, Glassdoor, ZipRecruiter) if its key is set. JSearch uses its small free monthly quota, so it only runs when you click this.">🌐 Search everywhere now</button>
+          <button class="tb-btn" role="menuitem" id="checkAllBtn">⚡ Check all boards</button>
+          <button class="tb-btn" role="menuitem" id="copyPromptBtn">📋 Copy refresh request</button>
+        </div>
+      </div>
       <button class="tb-btn scout" id="openScoutBtn">💬 Ask the Scout</button>
-      <button class="tb-btn primary job-only" id="copyPromptBtn">📋 Copy Refresh Request</button>
       <button class="tb-btn job-only" id="openKitBtn" title="Your saved application answers, resume versions and background — copy into any application">🧰 Apply Kit</button>
       <button class="tb-btn adv-open" id="openAdvBtn" aria-haspopup="dialog" aria-controls="advDrawer" title="Filtered-out jobs, skill gaps, settings, backup">☰ Advanced</button>
       <div class="topbar-clock">
@@ -754,10 +833,11 @@
 
   <div class="tracker-rail">
     <div class="tracker-head">
-      <h2>Lead Tracker</h2>
-      <div class="sub">Saved to this browser — click "+ Track" on any posting to add it here</div>
-      <button class="curated-collapse-btn" id="exportCsvBtn" style="margin-top:8px;">⬇ Export CSV</button>
+      <h2>Pipeline</h2>
+      <div class="pipe" id="pipeSummary"></div>
     </div>
+    <details class="tracker-add" id="trackerAdd">
+      <summary>+ Add a lead manually</summary>
     <div class="tracker-form">
       <input id="inTitle" placeholder="Job title" />
       <input id="inCompany" placeholder="Company" />
@@ -773,10 +853,12 @@
       </select>
       <button class="add-btn" id="addBtn">+ Add lead</button>
     </div>
+    </details>
     <div class="stale-nudge" id="staleNudge" style="display:none;"></div>
     <div class="leads-list" id="leadsList">
       <div class="tracker-empty">Loading your saved leads…</div>
     </div>
+    <div class="tracker-foot"><button class="curated-collapse-btn" id="exportCsvBtn">⬇ Export CSV</button></div>
   </div>
 </div>
 
@@ -1079,13 +1161,18 @@
   // numbers below are computed from the live Adzuna pull + his own tracker
   // data; nothing here is a made-up market statistic.
   const INTEL_ID = '__intel__';
+  const TODAY_ID = '__today__';
+  const CONTRACT_END_DEFAULT = '2027-03-30'; // Zeiss contract end (change in ☰ Advanced → Settings)
+  const TARGET_PAY_DEFAULT = 80000;           // pay target for ranking and "below target" tags
   const TARGETS_TOUCHED_KEY = 'targets-touched-v1';
   const INTEL_PREFS_KEY = 'intel-prefs-v1';
   // Board-wide settings managed from ☰ Advanced → Settings
   const BOARD_SETTINGS_KEY = 'board-settings-v1';
-  const BOARD_DEFAULTS = { stripMin: 22, stripN: 12, staleDays: 10, hideDegree: false, hideClearance: false, landing: '__intel__' };
+  const BOARD_DEFAULTS = { stripMin: 22, stripN: 12, staleDays: 10, hideDegree: false, hideClearance: false, landing: '__today__', targetPay: 80000 };
   let boardSettings = { ...BOARD_DEFAULTS, ...((() => { try { return JSON.parse(localStorage.getItem(BOARD_SETTINGS_KEY) || '{}'); } catch (e) { return {}; } })()) };
   function saveBoardSettings() { try { localStorage.setItem(BOARD_SETTINGS_KEY, JSON.stringify(boardSettings)); } catch (e) {} }
+  // One time: open on the new Today view even if an older landing choice was saved.
+  try { if (!localStorage.getItem('today-landing-v1')) { boardSettings.landing = TODAY_ID; saveBoardSettings(); localStorage.setItem('today-landing-v1', '1'); } } catch (e) {}
   const DEGREE_REQ_RE = /\b(bachelor'?s?( degree)? (is )?required|requires a bachelor|must have a bachelor|b\.?s\.? (degree )?required)/i;
   const CLEARANCE_RE = /\b(ts\/sci|top secret|active (security )?clearance|secret clearance)\b/i;
   // Hidden by a board setting (degree / clearance), separate from "unrelated"
@@ -1202,6 +1289,166 @@
   function payOf(j) { return j.rawSalaryMax || j.rawSalaryMin || null; }
 
   // One record per unique posting, remembering every lane it was found in.
+  // ===== Ranking: fit + commute + pay + freshness =====
+  // Fit alone ranked an on-site job 89 miles away above one 13 miles away, and $50K
+  // estimates next to real $80K+ postings. This blends what matters when you're
+  // applying from Randolph with a pay target and a deadline.
+  function targetPay() { return Number(boardSettings.targetPay) || TARGET_PAY_DEFAULT; }
+  function targetPayLabel() { return '$' + Math.round(targetPay() / 1000) + 'K'; }
+  function shortPay(j) {
+    const lo = j.rawSalaryMin, hi = j.rawSalaryMax; if (!lo && !hi) return '';
+    const k = v => '$' + Math.round(v / 1000) + 'K';
+    return ((lo && hi && Math.abs(lo - hi) >= 1000) ? `${k(lo)}–${k(hi)}` : k(lo || hi)) + (j.salaryPredicted ? ' est.' : '');
+  }
+  function ageDays(j) { return j.created ? Math.max(0, Math.floor((Date.now() - new Date(j.created).getTime()) / 86400000)) : null; }
+  function rankJob(j) {
+    const fit = j.fit || scoreFit(j);
+    let s = fit.score; const parts = [];
+    const wt = j.workType || 'onsite';
+    if (wt === 'remote') { s += 6; }
+    else if (j.miles !== null && j.miles !== undefined) {
+      const m = j.miles; s += m <= 15 ? 12 : m <= 30 ? 8 : m <= 50 ? 3 : m <= 80 ? -6 : -15;
+    }
+    const pay = payOf(j);
+    if (pay) {
+      const below = pay < targetPay(), far = pay < targetPay() * 0.85;
+      if (!below) { s += j.salaryPredicted ? 4 : 8; parts.push({ t: shortPay(j), c: 'good' }); }
+      else { s -= j.salaryPredicted ? (far ? 8 : 3) : (far ? 15 : 6); parts.push({ t: `${shortPay(j)} · below ${targetPayLabel()}`, c: 'bad' }); }
+    } else parts.push({ t: 'pay not listed', c: '' });
+    const a = ageDays(j);
+    if (a !== null) {
+      s += a <= 3 ? 8 : a <= 7 ? 5 : a <= 14 ? 2 : a <= 21 ? -2 : a <= 30 ? -8 : -12; // older postings get far fewer callbacks
+      parts.push({ t: a === 0 ? 'posted today' : a === 1 ? 'posted yesterday' : `posted ${a} days ago`, c: a <= 3 ? 'good' : a > 21 ? 'bad' : '' });
+    }
+    if (j.lanes && j.lanes.size > 1) s += 3;
+    const score = Math.round(s);
+    const cls = score >= 50 ? 'strong' : score >= 35 ? 'good' : 'fair';
+    return { score, cls, label: cls === 'strong' ? 'Strong match' : cls === 'good' ? 'Good match' : 'Fair match', parts, fit };
+  }
+  function contractEnd() { const p = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' }); return p.endDate || CONTRACT_END_DEFAULT; }
+  function daysToContractEnd() { return Math.ceil((new Date(contractEnd() + 'T23:59:59') - new Date()) / 86400000); }
+  function appliedDatesFromLeads() {
+    return leads.map(l => {
+      const h = (l.history || []).find(x => x.s === 'Applied');
+      if (h) return h.at;
+      if (l.appliedAt) return l.appliedAt;
+      return ['Applied', 'Interview', 'Offer', 'Rejected'].includes(l.status) ? (l.lastStatusChange || l.dateAdded) : null;
+    }).filter(Boolean);
+  }
+  function followUpsDue() {
+    const now = Date.now();
+    return leads.map((l, idx) => ({ l, idx })).filter(({ l }) => l.status === 'Applied' &&
+      (l.followUpAt ? new Date(l.followUpAt).getTime() <= now : (daysSince(l.lastStatusChange || l.dateAdded) || 0) >= boardSettings.staleDays));
+  }
+  function setLeadStatus(idx, status) {
+    const l = leads[idx]; if (!l) return;
+    l.status = status; l.lastStatusChange = new Date().toISOString();
+    (l.history = l.history || []).push({ s: status, at: l.lastStatusChange });
+    persistLeads(); renderLeads();
+  }
+  // The apply queue: top-priority jobs you haven't applied to or skipped, best first.
+  function todayQueue() {
+    const applied = appliedIds();
+    return intelJobs(pooledLanes())
+      .filter(j => !applied[j.id] && !dismissedIds[j.id] && passesWhere(j) && j.fit.score >= 15 && (ageDays(j) === null || ageDays(j) <= 45))
+      .map(j => ({ j, r: rankJob(j) }))
+      .sort((a, b) => b.r.score - a.r.score || (new Date(b.j.created || 0) - new Date(a.j.created || 0)));
+  }
+
+  let todayShow = 8;
+  function renderToday(el) {
+    const anyFetched = Object.keys(liveData).length > 0;
+    const prefs = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' });
+    const goal = prefs.weeklyGoal || 10;
+    const dates = appliedDatesFromLeads();
+    const weekAgo = Date.now() - 7 * 86400000, dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+    const thisWeek = dates.filter(d => new Date(d).getTime() >= weekAgo).length;
+    const today = dates.filter(d => new Date(d).getTime() >= dayStart.getTime()).length;
+    const left = daysToContractEnd();
+    const weeksLeft = Math.max(0, Math.floor(left / 7));
+    const due = followUpsDue();
+    const queue = anyFetched ? todayQueue() : [];
+    const replies = leads.filter(l => ['Interview', 'Offer'].includes(l.status)).length;
+    const endLabel = new Date(contractEnd() + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const where = filters.workType !== 'any' || filters.maxMiles ? ` · ${filters.workType === 'remote' ? 'remote only' : filters.workType !== 'any' ? ({ commute: 'on-site / hybrid / field', onsite: 'on-site only', hybrid: 'hybrid only', field: 'field / travel only' })[filters.workType] : ''}${filters.maxMiles ? ` within ${filters.maxMiles} mi` : ''}` : '';
+    const newIds = new Set(newPostings.map(p => String(p.id)));
+    const kit = loadKit();
+
+    const tk = (big, label, sub, cls = '', pct = null) => `<div class="tk ${cls}"><div class="tk-big">${big}</div><div class="tk-label">${label}</div>${pct !== null ? `<div class="tk-bar"><span style="width:${Math.min(100, pct)}%"></span></div>` : ''}<div class="tk-sub">${sub}</div></div>`;
+
+    const followHtml = due.length ? `
+      <h3 class="today-h">Follow up today <span>${due.length}</span></h3>
+      ${due.map(({ l, idx }) => {
+        const appliedOn = l.appliedAt || l.lastStatusChange || l.dateAdded;
+        const ago = daysSince(appliedOn);
+        const email = `Subject: Following up on my ${l.title} application\n\nHello,\n\nI applied for the ${l.title} position${ago !== null ? ` about ${ago === 1 ? 'a day' : ago + ' days'} ago` : ''} and wanted to follow up. I'm still very interested. My background in field service on networked medical devices, NOC operations and end-user support lines up well with the role, and I'd welcome the chance to talk.\n\nThank you for your time,\n${kit.name}${kit.phone ? '\n' + kit.phone : ''}${kit.email ? '\n' + kit.email : ''}`;
+        return `<div class="tf-item">
+          <div class="tf-main"><b>${l.url ? `<a href="${escapeAttr(l.url)}" target="_blank">${escapeHtml(l.title)}</a>` : escapeHtml(l.title)}</b><span>${escapeHtml(l.company || '')}${ago !== null ? ` · applied ${ago} day${ago === 1 ? '' : 's'} ago` : ''}${l.resumeVersion ? ` · ${escapeHtml(l.resumeVersion)}` : ''}</span></div>
+          <div class="tf-actions">
+            <button class="kit-copy" data-tf-copy="${escapeAttr(email)}">Copy follow-up email</button>
+            <button class="kit-copy" data-tf-done="${idx}" title="Sets the next follow-up ${kit.followUpDays || 7} days out">Followed up</button>
+            <button class="kit-copy" data-tf-status="${idx}|Interview">Got a reply</button>
+            <button class="kit-copy" data-tf-status="${idx}|Rejected">Rejected</button>
+          </div></div>`;
+      }).join('')}` : '';
+
+    const qItem = ({ j, r }) => `
+      <div class="posting-card tq-item" data-tq="${escapeAttr(String(j.id))}">
+        <div class="tq-top"><span class="match ${r.cls}" title="Fit ${r.fit.score} with your skills, adjusted for distance, pay vs ${targetPayLabel()} and how new the posting is">${r.label}</span><span class="tq-lane">${escapeHtml(j.laneTitle || '')}${j.lanes && j.lanes.size > 1 ? ` +${j.lanes.size - 1}` : ''}</span>${newIds.has(String(j.id)) ? '<span class="tq-new">NEW</span>' : ''}</div>
+        <div class="posting-title">${escapeHtml(j.title)} ${workTypeBadge(j)}</div>
+        <div class="posting-company">${escapeHtml(j.company || '')}${j.location ? ' — ' + escapeHtml(j.location) : ''}</div>
+        <div class="tq-chips">${r.parts.map(p => `<span class="tq-chip ${p.c}">${escapeHtml(p.t)}</span>`).join('')}<span class="tq-chip">via ${escapeHtml((j.source || 'Adzuna').replace(/ \((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/, ' careers'))}</span></div>
+        ${r.fit.hits.length || r.fit.blockers.length ? `<div class="tq-why">${r.fit.hits.length ? 'Matches ' + escapeHtml(r.fit.hits.slice(0, 3).join(', ')) : ''}${r.fit.blockers.length ? ` · <span style="color:var(--amber)">watch: ${escapeHtml(r.fit.blockers.slice(0, 2).join(', '))}</span>` : ''}</div>` : ''}
+        <div class="posting-actions">
+          ${j.url ? `<a class="posting-apply" target="_blank" href="${escapeAttr(j.url)}" data-apply-id="${escapeAttr(String(j.id))}" data-apply-lane="${escapeAttr(j.laneId)}">View & Apply ↗</a>` : ''}
+          <button class="prep-btn" data-prep-id="${escapeAttr(String(j.id))}" data-prep-lane="${escapeAttr(j.laneId)}">✨ Prep</button>
+          <button class="track-btn" data-tq-save="${escapeAttr(String(j.id))}" title="Keep it in ★ Starred and take it out of today's queue">${starredPostings[j.id] ? '★ Saved' : '☆ Later'}</button>
+          <button class="dismiss-btn" data-tq-skip="${escapeAttr(String(j.id))}" title="Not for me — hides it (restore in ☰ Advanced → Filtered out)">✕ Skip</button>
+        </div>
+      </div>`;
+    const shownQ = queue.filter(x => !starredPostings[x.j.id]).slice(0, todayShow);
+    const restQ = queue.filter(x => !starredPostings[x.j.id]).length - shownQ.length;
+
+    el.innerHTML = `
+      <div class="lane-header">
+        <div>
+          <h1 class="lane-title">Today</h1>
+          <div class="lane-sub">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · from your top priorities${where}</div>
+        </div>
+      </div>
+      <div class="tk-row">
+        ${tk(`${thisWeek}<small>/${goal}</small>`, 'Applied this week', today ? `${today} today` : 'Goal set in ☰ Advanced', thisWeek >= goal ? 'good' : '', thisWeek / goal * 100)}
+        ${tk(left > 0 ? left : 0, `Days to ${endLabel}`, left > 0 ? `About ${weeksLeft} week${weeksLeft === 1 ? '' : 's'} of contract left` : 'Contract end date has passed', left <= 30 ? 'warn' : '')}
+        ${tk(due.length, 'Follow-ups due', due.length ? 'Listed below' : 'None due', due.length ? 'warn' : '')}
+        ${tk(replies, 'Replies', replies ? 'Interviews and offers' : 'Mark leads “Got a reply” here', replies ? 'good' : '')}
+      </div>
+      ${followHtml}
+      <h3 class="today-h">Apply queue <span>${queue.filter(x => !starredPostings[x.j.id]).length}</span></h3>
+      <div class="today-note">Best first: fit with your skills, then distance from ${escapeHtml(homeGeo.label)}, pay vs ${targetPayLabel()} and how new it is. Prep, apply or skip each one to work the list down.</div>
+      ${!anyFetched ? '<div class="pane-empty">Loading live postings…</div>'
+        : shownQ.length ? shownQ.map(qItem).join('') + (restQ > 0 ? `<button class="curated-collapse-btn" id="tqMore" style="margin-top:10px">Show ${Math.min(8, restQ)} more (${restQ} left)</button>` : '')
+        : '<div class="pane-empty">Queue cleared. New postings land here after the next refresh, or open a lane to look wider.</div>'}`;
+
+    el.querySelectorAll('[data-tf-copy]').forEach(b => b.addEventListener('click', () => copyToClipboard(b.getAttribute('data-tf-copy'), 'follow-up email')));
+    el.querySelectorAll('[data-tf-done]').forEach(b => b.addEventListener('click', () => {
+      const l = leads[+b.getAttribute('data-tf-done')]; if (!l) return;
+      l.followUpAt = new Date(Date.now() + (Number(kit.followUpDays) || 7) * 86400000).toISOString();
+      (l.history = l.history || []).push({ s: 'Followed up', at: new Date().toISOString() });
+      persistLeads(); renderLeads(); renderMain(); renderNav(); showToast(`Next follow-up ${new Date(l.followUpAt).toLocaleDateString()}`);
+    }));
+    el.querySelectorAll('[data-tf-status]').forEach(b => b.addEventListener('click', () => {
+      const [idx, st] = b.getAttribute('data-tf-status').split('|'); setLeadStatus(+idx, st); renderMain(); renderNav();
+      showToast(st === 'Interview' ? 'Nice — moved to Interview' : 'Marked rejected');
+    }));
+    el.querySelectorAll('[data-tq-skip]').forEach(b => b.addEventListener('click', () => toggleDismiss(b.getAttribute('data-tq-skip'))));
+    el.querySelectorAll('[data-tq-save]').forEach(b => b.addEventListener('click', () => {
+      const x = queue.find(q => String(q.j.id) === b.getAttribute('data-tq-save')); if (!x) return;
+      const j = x.j; toggleStar({ id: j.id, title: j.title, company: j.company, url: j.url, meta: j.meta, laneId: j.laneId, laneTitle: j.laneTitle, fit: j.fit.score });
+      renderMain();
+    }));
+    const more = el.querySelector('#tqMore'); if (more) more.addEventListener('click', () => { todayShow += 8; renderToday(el); });
+  }
+
   // ===== Lane priorities =====
   // Top priorities are the lanes you can get hired into fastest; they drive All Lanes, Top Fit,
   // "new since last visit" and the counts. Lower priorities keep collecting jobs (the server
@@ -1285,7 +1532,7 @@
     const tStatus = loadTargetStatus();
     const outreachThisWeek = Object.entries(touched).filter(([n, at]) => new Date(at).getTime() >= weekAgo && ['Contacted', 'Applied', 'Interview'].includes(tStatus[n])).length;
     const staleLeads = leads.filter(l => { const d = daysSince(l.lastStatusChange || l.dateAdded); return d !== null && d >= boardSettings.staleDays && ['New', 'Applied'].includes(l.status); }).length;
-    const daysLeft = prefs.endDate ? Math.ceil((new Date(prefs.endDate + 'T23:59:59') - new Date()) / 86400000) : null;
+    const daysLeft = daysToContractEnd();
 
     // ---- market stats ----
     const overlaps = jobs.filter(j => j.tags.length >= 2);
@@ -2495,7 +2742,7 @@
       rawSalaryMin: j.salaryMin, rawSalaryMax: j.salaryMax,
       title: j.title,
       company: `${j.company || 'Unknown company'} — ${j.location || ''}`,
-      meta: `${formatSalary(j.salaryMin, j.salaryMax)} · via ${j.source || 'Adzuna'}`,
+      meta: `${(j.salaryMin || j.salaryMax) ? shortPay({ rawSalaryMin: j.salaryMin, rawSalaryMax: j.salaryMax, salaryPredicted: j.salaryPredicted }) + ((j.salaryMax || j.salaryMin) < targetPay() ? ` (below ${targetPayLabel()})` : '') : 'Pay not listed'} · via ${j.source || 'Adzuna'}`,
       source: j.source || 'Adzuna',
       url: j.url,
       desc: j.description ? j.description + '…' : '',
@@ -2660,7 +2907,14 @@
     updateLiveStatus(allCount);
     const anyFetched = Object.keys(liveData).length > 0;
 
+    const dueN = followUpsDue().length;
+    const queueN = anyFetched ? todayQueue().filter(x => !starredPostings[x.j.id]).length : 0;
     const allItem = `
+      <div class="nav-item all-lanes ${activeLane === TODAY_ID ? 'active' : ''}" data-nav="${TODAY_ID}">
+        <span class="nav-num">☀</span>
+        <span class="nav-label">Today</span>
+        <span class="nav-badges">${dueN ? `<span class="nav-count new" title="Follow-ups due">${dueN} due</span>` : ''}${anyFetched ? `<span class="nav-count" title="Jobs in your apply queue">${queueN}</span>` : ''}</span>
+      </div>
       <div class="nav-item all-lanes ${activeLane === INTEL_ID ? 'active' : ''}" data-nav="${INTEL_ID}">
         <span class="nav-num">◆</span>
         <span class="nav-label">Niche Intel</span>
@@ -2668,7 +2922,7 @@
       </div>
       <div class="nav-item all-lanes ${activeLane === ALL_LANES_ID ? 'active' : ''}" data-nav="${ALL_LANES_ID}">
         <span class="nav-num">★</span>
-        <span class="nav-label">All Lanes</span>
+        <span class="nav-label">${includeLower() ? 'All Lanes' : 'All Top-Priority Jobs'}</span>
         <span class="nav-badges">
           ${anyFetched ? `<span class="nav-count">${allCount}</span>` : ''}
         </span>
@@ -2815,6 +3069,8 @@
   function renderMain() {
     const el = document.getElementById('mainPane');
     if (activeLane === TARGETS_ID) { renderTargets(el); return; }
+    document.querySelector('.curated-strip').classList.toggle('on-today', activeLane === TODAY_ID);
+    if (activeLane === TODAY_ID) { renderToday(el); return; }
     if (activeLane === INTEL_ID) { renderIntel(el); return; }
     if (isBizView(activeLane)) { renderNiches(el); return; }
     const isAll = activeLane === ALL_LANES_ID;
@@ -3257,7 +3513,7 @@
       if (filters.hideIrrelevant && isIrrelevantRole(j.title)) unrelated++;
       else if (!filters.showDismissed && dismissedIds[j.id]) dismissed++; });
     const other = Math.max(0, unique - shown - unrelated - dismissed);
-    setApiStatus(`✓ Live — ${lastFetchedTotal} fetched · ${unique} unique · ${shown} shown`, true);
+    setApiStatus(`✓ ${shown} jobs · ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, true);
     const el = document.getElementById('apiStatus');
     const bySrc = {}; all.forEach(j => { const k = /\((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/.test(j.source || '') ? 'Company boards' : (j.source || 'Adzuna'); bySrc[k] = (bySrc[k] || 0) + 1; });
     el.title = `${lastFetchedTotal} postings fetched across all lanes (${Object.entries(bySrc).map(([k, v]) => `${k} ${v}`).join(', ')})\n` +
@@ -3335,7 +3591,15 @@
     (h.feeds || []).filter(f => f.error).forEach(f => problems.push(`${escapeHtml(f.label)}: ${escapeHtml(f.error.slice(0, 100))}`));
     const live = (h.feeds || []).filter(f => f.jobs > 0).map(f => `${escapeHtml(f.label)} ${f.jobs}`);
     const stale = daysOld !== null && daysOld >= 3;
-    if (!stale && !problems.length) { el.hidden = true; return; }
+    // Status dot: green = all fine, amber = a side source is down, red = stale or Adzuna down.
+    const dot = document.getElementById('srcDot');
+    const serious = stale || !!h.adzuna.lastError;
+    if (dot) {
+      dot.className = 'src-dot job-only ' + (serious ? 'bad' : problems.length ? 'warn' : 'ok');
+      dot.title = (serious || problems.length ? 'Sources: ' + [...(daysOld !== null ? [`newest posting ${daysOld} day${daysOld === 1 ? '' : 's'} old`] : []), ...problems].join(' · ').replace(/<[^>]+>/g, '') : `All sources fine · newest posting ${daysOld ?? '?'} days old`) + '\nClick for details';
+    }
+    // The full-width banner is only for problems that affect what you see.
+    if (!serious) { el.hidden = true; return; }
     el.className = 'health-banner job-only' + (stale && daysOld >= 7 ? '' : ' amber');
     el.innerHTML = `${daysOld !== null ? `<b>Newest posting is ${daysOld} day${daysOld === 1 ? '' : 's'} old.</b> ` : ''}${problems.length ? problems.join(' · ') : ''}${live.length ? `<br>Working sources: ${live.join(', ')}` : ''}
       <button class="curated-collapse-btn" id="healthDetailsBtn">Sources</button>`;
@@ -3462,11 +3726,20 @@
       el.style.display = 'none';
     }
   }
+  function renderPipeline() {
+    const el = document.getElementById('pipeSummary'); if (!el) return;
+    const n = s => leads.filter(l => l.status === s).length;
+    const due = followUpsDue().length;
+    el.innerHTML = ['Applied', 'Interview', 'Offer'].map(s => `<div class="pipe-cell ${s.toLowerCase()}"><b>${n(s)}</b><span>${s}</span></div>`).join('') +
+      `<div class="pipe-note">${due ? `<a href="#" id="pipeDue">⏰ ${due} follow-up${due > 1 ? 's' : ''} due</a>` : 'No follow-ups due'}${n('New') ? ` · ${n('New')} saved, not applied` : ''}${n('Rejected') ? ` · ${n('Rejected')} rejected` : ''}</div>`;
+    const d = document.getElementById('pipeDue'); if (d) d.addEventListener('click', e => { e.preventDefault(); selectLane(TODAY_ID); });
+  }
   function renderLeads(flashIdx) {
     renderStaleNudge();
+    renderPipeline();
     const el = document.getElementById('leadsList');
     if (!leads.length) {
-      el.innerHTML = '<div class="tracker-empty">No leads saved yet — add one above, or click "+ Track" on any posting.</div>';
+      el.innerHTML = '<div class="tracker-empty">Nothing here yet. Jobs you apply to from Today or any card are logged here automatically, with a follow-up date.</div>';
       return;
     }
     el.innerHTML = leads.map((lead, i) => {
@@ -3595,11 +3868,13 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     const follow = new Date(now.getTime() + (Number(k.followUpDays) || 7) * 86400000);
     const existing = leads.findIndex(l => (raw.url && l.url === raw.url) || (l.title === raw.title && (l.company || '').startsWith(raw.company || '~')));
     const lead = { title: raw.title, company: `${raw.company || ''}${raw.location ? ' — ' + raw.location : ''}`, url: raw.url, lane: laneId,
-      resumeVersion: resume || resumeForLane(laneId), status: 'Applied', dateAdded: now.toISOString(), lastStatusChange: now.toISOString(), appliedAt: now.toISOString(), followUpAt: follow.toISOString(), jobId: raw.id };
+      resumeVersion: resume || resumeForLane(laneId), status: 'Applied', dateAdded: now.toISOString(), lastStatusChange: now.toISOString(), appliedAt: now.toISOString(), followUpAt: follow.toISOString(), jobId: raw.id,
+      history: [{ s: 'Applied', at: now.toISOString() }] };
     if (existing >= 0) leads[existing] = { ...leads[existing], ...lead, dateAdded: leads[existing].dateAdded || lead.dateAdded };
     else leads.unshift(lead);
     persistLeads(); renderLeads(existing >= 0 ? existing : 0);
     const a = appliedIds(); a[raw.id] = now.toISOString(); saveJSON(APPLIED_KEY, a);
+    renderNav();
     showToast(`Logged as applied · follow up ${follow.toLocaleDateString()}`);
   }
 
@@ -3741,6 +4016,15 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
   let kitResetArmed = 0;
   function confirmReset() { if (Date.now() - kitResetArmed < 4000) return true; kitResetArmed = Date.now(); showToast('Click "Reset kit" again within 4 seconds to confirm'); return false; }
   document.getElementById('openKitBtn').addEventListener('click', () => openAdv('kit'));
+  (() => {
+    const btn = document.getElementById('moreBtn'), menu = document.getElementById('moreMenu');
+    const close = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+    btn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); });
+    menu.addEventListener('click', () => setTimeout(close, 0));
+    document.addEventListener('click', e => { if (!e.target.closest('.tb-more')) close(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    document.getElementById('srcDot').addEventListener('click', () => openAdv('sources'));
+  })();
   setTimeout(syncResumeSelect, 0);
 
   function prefillLead(title, company, url, laneId) {
@@ -3748,6 +4032,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     document.getElementById('inCompany').value = company || '';
     document.getElementById('inUrl').value = url || '';
     document.getElementById('inLane').value = laneId;
+    document.getElementById('trackerAdd').open = true;
     document.getElementById('inTitle').focus();
     showToast('Prefilled — click "+ Add lead" to save it');
   }
@@ -3780,7 +4065,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     if (!document.getElementById('advBackdrop').hidden) return;
     const tag = (document.activeElement.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-    const navIds = isBizView(activeLane) ? BIZ_VIEWS.map(v => v.id) : [INTEL_ID, ALL_LANES_ID, TARGETS_ID, ...topLanes().map(l => l.id), ...((lowerOpen() || lowerLanes().some(l => l.id === activeLane)) ? lowerLanes().map(l => l.id) : [])];
+    const navIds = isBizView(activeLane) ? BIZ_VIEWS.map(v => v.id) : [TODAY_ID, INTEL_ID, ALL_LANES_ID, TARGETS_ID, ...topLanes().map(l => l.id), ...((lowerOpen() || lowerLanes().some(l => l.id === activeLane)) ? lowerLanes().map(l => l.id) : [])];
     const idx = navIds.indexOf(activeLane);
     if (e.key === 'ArrowDown') { e.preventDefault(); selectLane(navIds[Math.min(idx + 1, navIds.length - 1)]); }
     if (e.key === 'ArrowUp') { e.preventDefault(); selectLane(navIds[Math.max(idx - 1, 0)]); }
@@ -3903,16 +4188,18 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
       const anyFetched = Object.keys(liveData).length > 0;
       const ranked = intelJobs(pooledLanes())
         .filter(j => j.fit.score >= boardSettings.stripMin && passesWhere(j))
-        .sort((x, y) => (y.fit.score - x.fit.score) || (y.tags.length - x.tags.length) || (new Date(y.created || 0) - new Date(x.created || 0)))
+        .map(j => { j.rank = rankJob(j); return j; })
+        .sort((x, y) => (y.rank.score - x.rank.score) || (new Date(y.created || 0) - new Date(x.created || 0)))
         .slice(0, boardSettings.stripN);
       cards = ranked.map(j => ({
         id: j.id, title: j.title, company: j.company, url: j.url, laneId: j.laneId, laneTitle: j.laneTitle,
-        meta: [(WT_LABEL[j.workType] || 'ON-SITE').toLowerCase() + (j.workType !== 'remote' && j.miles != null ? ` ${j.miles} mi` : ''), (j.rawSalaryMin || j.rawSalaryMax) ? formatSalary(j.rawSalaryMin, j.rawSalaryMax) : '', j.created ? postedAgoLabel(j.created) : '', 'via ' + (j.source || 'Adzuna').replace(/ \((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/, ' careers')].filter(Boolean).join(' · '),
+        rank: j.rank,
+        meta: [(WT_LABEL[j.workType] || 'ON-SITE').toLowerCase() + (j.workType !== 'remote' && j.miles != null ? ` ${j.miles} mi` : ''), shortPay(j) ? shortPay(j) + (payOf(j) < targetPay() ? ` (below ${targetPayLabel()})` : '') : '', j.created ? postedAgoLabel(j.created) : '', 'via ' + (j.source || 'Adzuna').replace(/ \((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/, ' careers')].filter(Boolean).join(' · '),
         why: j.fit.hits.slice(0, 2).join(', '), blockers: j.fit.blockers,
         _fit: j.fit.score, _new: newIds.has(String(j.id)), _starred: !!starredPostings[j.id], _lanes: j.lanes.size,
       }));
       sub.textContent = !anyFetched ? 'Loading live postings…'
-        : cards.length ? `Your ${cards.length} best-matching live postings from ${includeLower() ? 'all lanes' : 'your top priorities'}${filters.workType === 'remote' ? ', remote only' : filters.workType !== 'any' ? ', ' + ({ commute: 'on-site / hybrid / field', onsite: 'on-site only', hybrid: 'hybrid only', field: 'field / travel only' })[filters.workType] : ''}${filters.maxMiles ? `, within ${filters.maxMiles} mi` : ''}, ranked by fit (${boardSettings.stripMin}+ only, duplicates removed) · click a card to open its lane`
+        : cards.length ? `Your ${cards.length} best-matching live postings from ${includeLower() ? 'all lanes' : 'your top priorities'}${filters.workType === 'remote' ? ', remote only' : filters.workType !== 'any' ? ', ' + ({ commute: 'on-site / hybrid / field', onsite: 'on-site only', hybrid: 'hybrid only', field: 'field / travel only' })[filters.workType] : ''}${filters.maxMiles ? `, within ${filters.maxMiles} mi` : ''}, ranked by fit, distance, pay vs ${targetPayLabel()} and freshness · click a card to open its lane`
         : 'No live posting scores ${boardSettings.stripMin}+ right now — check back after the next refresh';
     } else {
       cards = starredList.map(p => ({ ...p, _fit: weekRelevance(p), _new: newIds.has(String(p.id)), _starred: true }))
@@ -3938,7 +4225,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
         <div class="curated-card-title" title="${escapeAttr(c.title)}">${escapeHtml(c.title)}</div>
         <div class="curated-card-company" title="${escapeAttr(c.company)}">${escapeHtml(c.company)}</div>
         <div class="curated-card-meta" title="${escapeAttr(c.meta || '')}">${escapeHtml(c.meta || '')}</div>
-        <div class="curated-card-rel">${relevanceMeter(c._fit, '/100', `Relevance ${c._fit}/100 to your background`)}</div>
+        <div class="curated-card-rel">${c.rank ? `<span class="match ${c.rank.cls}" title="Fit ${c._fit} with your skills, adjusted for distance, pay and freshness">${c.rank.label}</span>` : relevanceMeter(c._fit, '/100', `Relevance ${c._fit}/100 to your background`)}</div>
         ${c.why ? `<div class="curated-card-why" title="${escapeAttr(c.why + (c.blockers && c.blockers.length ? ' · watch: ' + c.blockers.join(', ') : ''))}">${escapeHtml(c.why)}${c._lanes > 1 ? ` · fits ${c._lanes} lanes` : ''}${c.blockers && c.blockers.length ? ` · <span style="color:var(--amber)">watch: ${escapeHtml(c.blockers[0])}</span>` : ''}</div>` : ''}
         ${c.url ? `<a class="curated-card-link" target="_blank" href="${escapeAttr(c.url)}">View & Apply ↗</a>` : ''}
       </div>`).join('');
@@ -4065,11 +4352,12 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
       </div>
       <div class="adv-sec"><h3>Pipeline</h3>
         <div class="adv-set"><label for="advGoal">Weekly application goal<small>Shown in Search momentum.</small></label><input type="number" id="advGoal" min="1" max="50" value="${prefs.weeklyGoal}"></div>
-        <div class="adv-set"><label for="advEnd">Zeiss contract end date<small>Drives the countdown in Niche Intel.</small></label><input type="date" id="advEnd" value="${escapeAttr(prefs.endDate || '')}"></div>
+        <div class="adv-set"><label for="advEnd">Zeiss contract end date<small>Drives the countdown on Today and in Niche Intel.</small></label><input type="date" id="advEnd" value="${escapeAttr(contractEnd())}"></div>
+        <div class="adv-set"><label for="advPay">Pay target<small>Jobs below it rank lower and get a “below target” tag. Nothing is hidden.</small></label><select id="advPay">${[60000, 70000, 75000, 80000, 85000, 90000, 100000, 110000].map(v => `<option value="${v}" ${targetPay() === v ? 'selected' : ''}>$${v / 1000}K+</option>`).join('')}</select></div>
         ${sel('advStale', boardSettings.staleDays, 'Flag a lead as stale after', 'No status change for this many days.', [[7, '7 days'], [10, '10 days'], [14, '14 days'], [21, '21 days']])}
       </div>
       <div class="adv-sec"><h3>Board</h3>
-        ${sel('advLanding', boardSettings.landing, 'Open the board on', 'Takes effect next time you load the page.', [[INTEL_ID, 'Niche Intel'], [ALL_LANES_ID, 'All Lanes'], [TARGETS_ID, 'Target Companies'], [NICHE_ID, 'Business Niches']])}
+        ${sel('advLanding', boardSettings.landing, 'Open the board on', 'Takes effect next time you load the page.', [[TODAY_ID, 'Today'], [INTEL_ID, 'Niche Intel'], [ALL_LANES_ID, 'All Lanes'], [TARGETS_ID, 'Target Companies'], [NICHE_ID, 'Business Niches']])}
         <div class="adv-btns" style="margin-top:12px"><button class="curated-collapse-btn" id="advResetSettings">Reset all settings to defaults</button></div>
       </div>`;
   }
@@ -4216,6 +4504,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     setB('advStripMin', 'stripMin', num); setB('advStripN', 'stripN', num); setB('advStale', 'staleDays', num);
     setB('advLanding', 'landing', el => el.value);
     const goal = body.querySelector('#advGoal'); if (goal) goal.addEventListener('change', () => { const p = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' }); p.weeklyGoal = Math.max(1, parseInt(goal.value, 10) || 10); saveJSON(INTEL_PREFS_KEY, p); refreshBoard(); });
+    setB('advPay', 'targetPay', el => parseInt(el.value, 10) || TARGET_PAY_DEFAULT);
     const end = body.querySelector('#advEnd'); if (end) end.addEventListener('change', () => { const p = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' }); p.endDate = end.value; saveJSON(INTEL_PREFS_KEY, p); refreshBoard(); });
     body.querySelectorAll('[data-advtier]').forEach(sel => sel.addEventListener('change', () => { setLaneTier(sel.getAttribute('data-advtier'), sel.value); fetchLivePostings(); }));
     const resetTiers = body.querySelector('#advResetTiers'); if (resetTiers) resetTiers.addEventListener('click', () => { resetLaneTiers(); renderAdv(); fetchLivePostings(); });
