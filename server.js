@@ -18,7 +18,8 @@ const cors = require('cors');
 const fetch = require('node-fetch');
 const path = require('path');
 const sources = require('./sources');
-const feeds = require('./feeds'); // Workday, USAJOBS, Jooble, JSearch, remote boards
+const feeds = require('./feeds');
+const geo = require('./geo'); // remote/hybrid/on-site + coordinates for miles-from-home // Workday, USAJOBS, Jooble, JSearch, remote boards
 const niche = require('./niche'); // Business Niche finder (Scout research + HN/Reddit/YouTube signals) // The Muse + company job boards (Greenhouse/Lever/Ashby/SmartRecruiters)
 
 const app = express();
@@ -231,6 +232,8 @@ function mapAdzunaJob(j) {
     contractTime: j.contract_time || null,   // 'full_time' | 'part_time' | null
     salaryPredicted: String(j.salary_is_predicted) === '1', // Adzuna estimate, not employer-posted
     category: (j.category && j.category.label) || null,
+    lat: Number.isFinite(Number(j.latitude)) && j.latitude != null ? Number(j.latitude) : undefined,
+    lon: Number.isFinite(Number(j.longitude)) && j.longitude != null ? Number(j.longitude) : undefined,
     source: 'Adzuna',
   };
 }
@@ -357,6 +360,7 @@ app.get('/api/jobs', async (req, res) => {
   } catch (err) { out[laneKey].error = err.message; }
   try { mergeInto(out, (await sources.getExtraSources(false)).lanes, 'extraCount'); } catch (_) {}
   mergeInto(out, feeds.lanes(), 'feedCount');
+  geo.enrichLanes(out);
   res.json({ lane: laneKey, ...out[laneKey] });
 });
 
@@ -387,6 +391,7 @@ app.get('/api/jobs/all', async (req, res) => {
     try { mergeInto(out, (await sources.getExtraSources(forceRefresh)).lanes, 'extraCount'); }
     catch (e) { console.error('Extra sources failed:', e.message); }
     mergeInto(out, feeds.lanes(), 'feedCount');
+    geo.enrichLanes(out);
     res.json(out);
   } catch (err) {
     res.status(502).json({ error: err.message });
@@ -407,6 +412,9 @@ function adzunaHealth() {
     pausedUntil: adzunaState.downUntil && adzunaState.downUntil > Date.now() ? adzunaState.downUntil : null,
     shape: ADZUNA_VARIANTS[adzunaState.variantIdx].label, newestPosting: newest, usage: adzunaCounts(), limits: ADZUNA_LIMITS };
 }
+// Home location for "miles away" on job cards (HOME_LOCATION, default Randolph, MA).
+app.get('/api/geo/home', (req, res) => res.json(geo.status()));
+
 app.get('/api/health', (req, res) => {
   const fs_ = feeds.status();
   const st = sources.sourcesStatus();
@@ -417,6 +425,7 @@ app.get('/api/health', (req, res) => {
     muse: { fetchedAt: st.muse.fetchedAt, error: st.muse.error, jobs: st.muse.total },
     boards: { count: (st.boards || []).length, errors: (st.boards || []).filter(b => b.error).length },
     feeds: fs_,
+    geo: geo.status(),
   });
 });
 

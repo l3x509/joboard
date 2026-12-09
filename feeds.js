@@ -94,13 +94,15 @@ async function http(url, opts = {}, gap = 350) {
 function strip(html) {
   return String(html || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
 }
-function job({ id, title, company, location, created, url, text, source, salaryMin, salaryMax, contractType }) {
+function job({ id, title, company, location, created, url, text, source, salaryMin, salaryMax, contractType, lat, lon, remote }) {
   const plain = strip(text);
   return {
     id: String(id), title: strip(title), company: company || '', location: location || '',
     salaryMin: Number(salaryMin) || null, salaryMax: Number(salaryMax) || null,
     created: created || null, url, description: plain.slice(0, 280), text: plain.slice(0, 1500),
     contractType: contractType || null, contractTime: null, salaryPredicted: false, category: null, source,
+    ...(Number.isFinite(Number(lat)) && lat !== null && lat !== '' ? { lat: Number(lat), lon: Number(lon) } : {}),
+    ...(remote === true ? { remote: true } : {}),
   };
 }
 function fresh(j) {
@@ -200,10 +202,12 @@ async function fetchUsajobs() {
         const d = it.MatchedObjectDescriptor || {};
         const pay = (d.PositionRemuneration || [])[0] || {};
         const yearly = pay.RateIntervalCode === 'PA';
+        const where = (d.PositionLocation || [])[0] || {};
         out.push(job({ id: `usaj-${d.PositionID || it.MatchedObjectId}`, title: d.PositionTitle, company: d.OrganizationName || d.DepartmentName,
           location: d.PositionLocationDisplay, created: d.PublicationStartDate, url: d.PositionURI,
           text: ((d.UserArea || {}).Details || {}).JobSummary || d.QualificationSummary, source: 'USAJOBS',
-          salaryMin: yearly ? pay.MinimumRange : null, salaryMax: yearly ? pay.MaximumRange : null }));
+          salaryMin: yearly ? pay.MinimumRange : null, salaryMax: yearly ? pay.MaximumRange : null,
+          lat: where.Latitude, lon: where.Longitude, remote: /remote/i.test(where.LocationName || '') || undefined }));
       }
     }
   }
@@ -258,6 +262,7 @@ async function fetchJsearch() {
       const loc = j.job_is_remote ? `Remote${j.job_country ? ', ' + j.job_country : ''}` : [j.job_city, j.job_state].filter(Boolean).join(', ');
       out.push(job({ id: `js-${j.job_id}`, title: j.job_title, company: j.employer_name, location: loc, created: j.job_posted_at_datetime_utc,
         url: j.job_apply_link || j.job_google_link, text: j.job_description, source: 'JSearch (Google Jobs)',
+        lat: j.job_latitude, lon: j.job_longitude, remote: j.job_is_remote === true || undefined,
         salaryMin: j.job_salary_period === 'YEAR' ? j.job_min_salary : null, salaryMax: j.job_salary_period === 'YEAR' ? j.job_max_salary : null }));
     }
   }
@@ -274,7 +279,7 @@ async function fetchRemotive() {
     countCall('remotive');
     const data = await http(`https://remotive.com/api/remote-jobs?${q}&limit=150`);
     for (const j of data.jobs || []) out.push(job({ id: `remotive-${j.id}`, title: j.title, company: j.company_name, location: remoteLoc(j.candidate_required_location),
-      created: j.publication_date, url: j.url, text: j.description, source: 'Remotive' }));
+      created: j.publication_date, url: j.url, text: j.description, remote: true, source: 'Remotive' }));
   }
   return { jobs: out.filter(keep) };
 }
@@ -288,7 +293,7 @@ async function fetchHimalayas() {
       if (where && !/united states|usa|\bus\b|north america|americas/i.test(where)) continue;
       out.push(job({ id: `himalayas-${j.guid || j.applicationLink}`, title: j.title, company: j.companyName, location: remoteLoc(where || 'Anywhere'),
         created: j.pubDate ? new Date(Number(j.pubDate) * (Number(j.pubDate) < 1e12 ? 1000 : 1)).toISOString() : null,
-        url: j.applicationLink || j.guid, text: j.excerpt || j.description, source: 'Himalayas', salaryMin: j.minSalary, salaryMax: j.maxSalary }));
+        url: j.applicationLink || j.guid, text: j.excerpt || j.description, remote: true, source: 'Himalayas', salaryMin: j.minSalary, salaryMax: j.maxSalary }));
     }
     if (!(data.jobs || []).length) break;
   }
@@ -298,13 +303,13 @@ async function fetchJobicy() {
   countCall('jobicy');
   const data = await http('https://jobicy.com/api/v2/remote-jobs?count=100&geo=usa');
   return { jobs: (data.jobs || []).map(j => job({ id: `jobicy-${j.id}`, title: j.jobTitle, company: j.companyName, location: remoteLoc(j.jobGeo),
-    created: j.pubDate, url: j.url, text: j.jobExcerpt || j.jobDescription, source: 'Jobicy', salaryMin: j.annualSalaryMin, salaryMax: j.annualSalaryMax })).filter(keep) };
+    created: j.pubDate, url: j.url, text: j.jobExcerpt || j.jobDescription, remote: true, source: 'Jobicy', salaryMin: j.annualSalaryMin, salaryMax: j.annualSalaryMax })).filter(keep) };
 }
 async function fetchRemoteOk() {
   countCall('remoteok');
   const data = await http('https://remoteok.com/api');
   return { jobs: (Array.isArray(data) ? data : []).filter(j => j && j.position).map(j => job({ id: `remoteok-${j.id}`, title: j.position, company: j.company,
-    location: remoteLoc(j.location), created: j.date, url: j.url || j.apply_url, text: j.description, source: 'Remote OK', salaryMin: j.salary_min, salaryMax: j.salary_max })).filter(keep) };
+    location: remoteLoc(j.location), created: j.date, url: j.url || j.apply_url, text: j.description, remote: true, source: 'Remote OK', salaryMin: j.salary_min, salaryMax: j.salary_max })).filter(keep) };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,137 @@
+// geo.js
+//
+// Adds two things to every job before it goes to the dashboard:
+//   workType  'remote' | 'hybrid' | 'onsite' | 'field' (travels a territory) — from title, location, text
+//   lat, lon  where the job is, so the dashboard can show miles from home
+//
+// Coordinates come from the source when it has them (Adzuna, USAJOBS, JSearch).
+// Otherwise the town ("Quincy, MA", "Boxborough, Middlesex County") is looked up once
+// with OpenStreetMap Nominatim, inside a New England box, and cached on disk.
+// Nominatim's usage policy is followed: one request per second, an identifying
+// User-Agent, results cached, and a daily cap. Lookups run in the background;
+// a job without coordinates yet just shows "distance unknown" until the next load.
+
+const fetch = require('node-fetch');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const DATA_DIR = process.env.DATA_DIR || os.tmpdir();
+const CACHE_FILE = path.join(DATA_DIR, 'opsboard-geo.json');
+const UA = 'OpsBoard personal job dashboard (single user; github.com/l3x509/joboard)';
+const DAILY_CAP = Number(process.env.GEOCODE_DAILY_LIMIT || 400);
+const HOME_LABEL = process.env.HOME_LOCATION || 'Randolph, MA';
+// Randolph, MA. Used until the lookup above confirms it (or if HOME_LOCATION is unset).
+const HOME_FALLBACK = { lat: 42.1626, lon: -71.0412 };
+// lon/lat box around New England plus a margin (Albany-ish to Down East Maine).
+const VIEWBOX = '-74.0,47.6,-66.7,40.8';
+
+const cache = (() => { try { return JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch (_) { return {}; } })();
+cache.places = cache.places || {};
+cache.calls = (cache.calls || []).filter(t => Date.now() - t < 86400000);
+function save() { try { fs.writeFileSync(CACHE_FILE, JSON.stringify(cache)); } catch (_) {} }
+
+// ---------------------------------------------------------------------------
+// Remote / hybrid / on-site
+// ---------------------------------------------------------------------------
+// "Remote support" and "remote monitoring" are IT skills, not work arrangements, so
+// plain "remote" only counts in the title or location. The text needs a clear phrase.
+const REMOTE_HEAD = /\b(remote|work from home|wfh|telecommute|home[- ]based)\b/i; // not "virtual": VDI/virtualization titles
+const REMOTE_TEXT = /\b(fully remote|100% remote|remote (position|role|job|opportunity|first|eligible)|this (is a|role is|position is) remote|work from home|work-from-home|telecommut\w+|remote[- ]based)\b/i;
+const NOT_REMOTE = /\b(not (a )?remote|no remote|remote (work )?(is )?not (available|an option))\b/i;
+const HYBRID = /\bhybrid\b(?! cloud| infrastructure| environment| it| network| identity| azure| aws)/i;
+const HYBRID_TEXT = /\b(hybrid (schedule|work|role|position|model|arrangement)|\d\s*days? (per week |a week )?(in|on)[- ]?(the )?(office|site)|in[- ]office \d)\b/i;
+
+// Field roles (GE, Philips…) are often listed as "Remote" because the engineer is home-based
+// and drives a territory. That's travel work, not a desk at home, so it gets its own type.
+const FIELD_ROLE = /\b(field (service|engineer|technician|support|application\w*)|service engineer|service technician|installation (engineer|technician)|on-?site (technician|engineer|support)|territory)\b/i;
+
+function workType(j) {
+  const head = `${j.title || ''} ${j.location || ''}`;
+  const text = `${j.text || ''} ${j.description || ''}`;
+  if (FIELD_ROLE.test(j.title || '') && !/\b(remote service|remote support engineer)\b/i.test(j.title || '')) return 'field';
+  if (j.remote === true) return 'remote';
+  if (HYBRID.test(head) || HYBRID_TEXT.test(text)) return 'hybrid';
+  if (REMOTE_HEAD.test(head) && !NOT_REMOTE.test(text)) return 'remote';
+  if (REMOTE_TEXT.test(text) && !NOT_REMOTE.test(text)) return 'remote';
+  return 'onsite';
+}
+
+// ---------------------------------------------------------------------------
+// Coordinates
+// ---------------------------------------------------------------------------
+const STATE = { massachusetts: 'MA', 'rhode island': 'RI', 'new hampshire': 'NH', connecticut: 'CT', maine: 'ME', vermont: 'VT' };
+// Turns the many location styles into one lookup key, or null if it isn't a place.
+function placeKey(loc) {
+  let l = String(loc || '').split(/;|\|/)[0]
+    .replace(/\b(united states( of america)?|usa|us)\b/ig, '')
+    .replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').replace(/[,\s-]+$/, '').trim();
+  if (!l || /^(remote|anywhere|multiple|\d+\s+locations?|various|nationwide)/i.test(l) || /remote/i.test(l)) return null;
+  Object.entries(STATE).forEach(([name, code]) => { l = l.replace(new RegExp(`\\b${name}\\b`, 'i'), code); });
+  l = l.replace(/^(state of|commonwealth of)\s+/i, '');
+  const parts = l.split(',').map(x => x.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  if (parts.length === 1 && /^(ma|ri|nh|ct|me|vt|new england)$/i.test(parts[0])) return null; // whole state: no single point
+  // "Boston, MA, US" → "boston, ma"; "Boxborough, Middlesex County" → "boxborough, middlesex county"
+  return parts.slice(0, 2).join(', ').toLowerCase();
+}
+
+let queue = [], working = false;
+function enqueue(key) {
+  if (!key || key in cache.places || queue.includes(key)) return;
+  queue.push(key);
+  if (!working) work();
+}
+async function work() {
+  working = true;
+  while (queue.length) {
+    cache.calls = cache.calls.filter(t => Date.now() - t < 86400000);
+    if (cache.calls.length >= DAILY_CAP) break; // try the rest tomorrow
+    const key = queue.shift();
+    try {
+      cache.calls.push(Date.now());
+      const u = new URL('https://nominatim.openstreetmap.org/search');
+      u.searchParams.set('q', key); u.searchParams.set('format', 'jsonv2'); u.searchParams.set('limit', '1');
+      u.searchParams.set('countrycodes', 'us'); u.searchParams.set('viewbox', VIEWBOX); u.searchParams.set('bounded', '1');
+      const r = await fetch(u.toString(), { timeout: 15000, headers: { 'User-Agent': UA, Accept: 'application/json' } });
+      if (r.status === 429 || r.status >= 500) { queue.push(key); await sleep(60000); continue; }
+      const d = r.ok ? await r.json() : [];
+      // null = looked up, not in New England (or not a place). Not retried.
+      cache.places[key] = d[0] ? { lat: Number(d[0].lat), lon: Number(d[0].lon) } : null;
+      save();
+    } catch (_) { /* network blip: leave it for the next request */ }
+    await sleep(1100); // Nominatim: max 1 request per second
+  }
+  working = false;
+}
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function coords(j) {
+  if (Number.isFinite(j.lat) && Number.isFinite(j.lon)) return { lat: j.lat, lon: j.lon };
+  const key = placeKey(j.location);
+  if (!key) return null;
+  if (key in cache.places) return cache.places[key];
+  enqueue(key);
+  return null;
+}
+
+// Mutates and returns the job list. Cheap: regexes plus a cache lookup per job.
+function enrich(jobs) {
+  for (const j of jobs || []) {
+    j.workType = workType(j);
+    const c = j.workType === 'remote' ? null : coords(j);
+    if (c) { j.lat = c.lat; j.lon = c.lon; }
+  }
+  return jobs;
+}
+function enrichLanes(out) { Object.values(out || {}).forEach(l => { if (l && Array.isArray(l.jobs)) enrich(l.jobs); }); return out; }
+
+function home() {
+  const key = placeKey(HOME_LABEL);
+  const c = key && cache.places[key];
+  if (key && !(key in cache.places)) enqueue(key);
+  return { label: HOME_LABEL, ...(c || HOME_FALLBACK) };
+}
+function status() { return { home: home(), cachedPlaces: Object.keys(cache.places).length, queued: queue.length, callsToday: cache.calls.length, dailyCap: DAILY_CAP }; }
+
+module.exports = { enrich, enrichLanes, workType, placeKey, home, status };

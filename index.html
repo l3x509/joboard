@@ -422,6 +422,10 @@
   .fit-why {
     font-family: var(--mono); font-size: 10px; color: var(--text-dim); line-height: 1.45;
   }
+  .wt-badge { font-family: var(--mono); font-size: 8.5px; letter-spacing: .06em; border: 1px solid var(--line); color: var(--text-faint); border-radius: 3px; padding: 1px 5px; margin-left: 7px; vertical-align: middle; white-space: nowrap; }
+  .wt-badge.remote { color: var(--green); border-color: var(--green); }
+  .wt-badge.hybrid { color: var(--amber); border-color: var(--amber); }
+  .wt-badge.field { color: #6fa8ff; border-color: #6fa8ff; }
   .senior-badge {
     font-family: var(--mono); font-size: 8.5px; letter-spacing: .06em;
     color: var(--red); border: 1px solid var(--red); border-radius: 3px;
@@ -2392,6 +2396,9 @@
     hideIrrelevant: true, // drop CDL drivers, nurses, security guards, etc.
     hideSenior: false,    // hide Lead/Manager/Director/Principal-level roles
     groupDuplicates: true, // collapse staffing-agency reposts of the same role
+    workType: 'any',      // any | remote | commute (on-site + hybrid + field) | onsite | hybrid | field
+    maxMiles: 0,          // 0 = any distance; applies to everything that isn't remote
+    includeNoDistance: true, // keep jobs whose location couldn't be placed on the map
   };
   const FILTER_DEFAULTS = { ...filters };
 
@@ -2421,6 +2428,30 @@
 
   // Normalizes a raw Adzuna job into the shape the card renderer expects,
   // tagged with its lane so the All-Lanes view can show where it came from.
+  // ===== Where: remote / hybrid / on-site / field, and miles from home =====
+  // The server tags each job (geo.js) and adds coordinates; home comes from /api/geo/home
+  // (HOME_LOCATION on the server, Randolph, MA by default). Miles are straight-line;
+  // driving is usually 20–30% more.
+  let homeGeo = loadJSON('home-geo-v1', { label: 'Randolph, MA', lat: 42.1626, lon: -71.0412 });
+  fetch('/api/geo/home').then(r => r.ok ? r.json() : null).then(d => {
+    if (d && d.home && Number.isFinite(d.home.lat)) { homeGeo = d.home; saveJSON('home-geo-v1', homeGeo); }
+  }).catch(() => {});
+  function milesFromHome(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const R = 3958.8, rad = x => x * Math.PI / 180;
+    const dLat = rad(lat - homeGeo.lat), dLon = rad(lon - homeGeo.lon);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(homeGeo.lat)) * Math.cos(rad(lat)) * Math.sin(dLon / 2) ** 2;
+    return Math.round(2 * R * Math.asin(Math.sqrt(a)));
+  }
+  const WT_LABEL = { remote: 'REMOTE', hybrid: 'HYBRID', onsite: 'ON-SITE', field: 'FIELD · TRAVEL' };
+  function workTypeBadge(p) {
+    const wt = p.workType || 'onsite';
+    const mi = wt === 'remote' ? null : p.miles;
+    const tip = wt === 'field' ? 'Field role: home-based or travels a territory to customer sites'
+      : wt === 'remote' ? 'Remote: work from home' : wt === 'hybrid' ? 'Hybrid: some days on-site' : 'On-site';
+    return `<span class="wt-badge ${wt}" title="${escapeAttr(tip + (mi !== null && mi !== undefined ? ` · about ${mi} mi straight-line from ${homeGeo.label}` : ''))}">${WT_LABEL[wt] || 'ON-SITE'}${mi !== null && mi !== undefined ? ` · ${mi} MI` : ''}</span>`;
+  }
+
   function normalizeJob(j, laneId) {
     const lane = LANES.find(l => l.id === laneId);
     return {
@@ -2436,6 +2467,8 @@
       contractType: j.contractType || null,
       salaryPredicted: !!j.salaryPredicted,
       created: j.created,
+      workType: j.workType || 'onsite',
+      miles: (j.workType === 'remote') ? null : milesFromHome(j.lat, j.lon),
       laneId,
       laneTitle: lane ? lane.title.split(' / ')[0].split(' (')[0] : laneId,
     };
@@ -2453,6 +2486,20 @@
     const d = liveData[laneId];
     if (!d || !d.jobs) return [];
     return d.jobs.map(j => normalizeJob(j, laneId));
+  }
+
+  // Where + Within filters. Shared by the lanes and the Top Fit strip.
+  function passesWhere(job) {
+    if (filters.workType !== 'any') {
+      const wt = job.workType || 'onsite';
+      const ok = filters.workType === 'commute' ? wt !== 'remote' : wt === filters.workType;
+      if (!ok) return false;
+    }
+    if (filters.maxMiles > 0 && job.workType !== 'remote') {
+      if (job.miles === null || job.miles === undefined) { if (!filters.includeNoDistance) return false; }
+      else if (job.miles > filters.maxMiles) return false;
+    }
+    return true;
   }
 
   function passesFilters(job) {
@@ -2477,6 +2524,8 @@
       }
     }
 
+    if (!passesWhere(job)) return false;
+
     if (filters.hideSenior && isSeniorRole(job.title)) return false;
     if (hiddenBySetting(job)) return false;
 
@@ -2496,6 +2545,10 @@
       sorted.sort((a, b) => scoreFit(b).score - scoreFit(a).score || (new Date(b.created || 0) - new Date(a.created || 0)));
     } else if (filters.sortBy === 'payHigh') {
       sorted.sort((a, b) => (b.rawSalaryMax || b.rawSalaryMin || 0) - (a.rawSalaryMax || a.rawSalaryMin || 0));
+    } else if (filters.sortBy === 'closest') {
+      // Remote first (no commute), then nearest; unknown distance last.
+      const d = j => j.workType === 'remote' ? -1 : (j.miles === null || j.miles === undefined ? 1e6 : j.miles);
+      sorted.sort((a, b) => d(a) - d(b) || (new Date(b.created || 0) - new Date(a.created || 0)));
     } else if (filters.sortBy === 'lane') {
       sorted.sort((a, b) => a.laneTitle.localeCompare(b.laneTitle) || (new Date(b.created || 0) - new Date(a.created || 0)));
     } else {
@@ -2519,6 +2572,8 @@
     if (filters.minFit > 0) n++;
     if (!filters.hideIrrelevant) n++;
     if (!filters.groupDuplicates) n++;
+    if (filters.workType !== 'any') n++;
+    if (filters.maxMiles > 0) n++;
     return n;
   }
 
@@ -2656,6 +2711,24 @@
           </select>
         </div>
         <div class="filter-group">
+          <label>Where</label>
+          <select id="fWorkType" title="Remote = work from home · Field = travels a territory to customer sites">
+            <option value="any" ${filters.workType === 'any' ? 'selected' : ''}>Any</option>
+            <option value="remote" ${filters.workType === 'remote' ? 'selected' : ''}>Remote only</option>
+            <option value="commute" ${filters.workType === 'commute' ? 'selected' : ''}>On-site / hybrid / field</option>
+            <option value="onsite" ${filters.workType === 'onsite' ? 'selected' : ''}>On-site only</option>
+            <option value="hybrid" ${filters.workType === 'hybrid' ? 'selected' : ''}>Hybrid only</option>
+            <option value="field" ${filters.workType === 'field' ? 'selected' : ''}>Field / travel only</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Within</label>
+          <select id="fMiles" title="Straight-line miles from ${escapeAttr(homeGeo.label)}. Remote jobs are never cut by distance.">
+            <option value="0" ${filters.maxMiles === 0 ? 'selected' : ''}>Any distance</option>
+            ${[15, 25, 40, 60, 100].map(m => `<option value="${m}" ${filters.maxMiles === m ? 'selected' : ''}>${m} mi of ${escapeHtml(homeGeo.label.split(',')[0])}</option>`).join('')}
+          </select>
+        </div>
+        <div class="filter-group">
           <label>Search</label>
           <input type="text" id="fKeyword" placeholder="title, company, text…" value="${escapeAttr(filters.keyword)}" />
         </div>
@@ -2673,12 +2746,17 @@
             <option value="bestFit" ${filters.sortBy === 'bestFit' ? 'selected' : ''}>Best fit</option>
             <option value="newest" ${filters.sortBy === 'newest' ? 'selected' : ''}>Newest</option>
             <option value="payHigh" ${filters.sortBy === 'payHigh' ? 'selected' : ''}>Highest pay</option>
+            <option value="closest" ${filters.sortBy === 'closest' ? 'selected' : ''}>Closest to home</option>
             <option value="lane" ${filters.sortBy === 'lane' ? 'selected' : ''}>By lane</option>
           </select>
         </div>
         <label class="filter-check ${filters.minSalary === 0 ? 'disabled' : ''}" title="${filters.minSalary === 0 ? 'Only applies when a min pay filter is set' : 'Many postings list no salary at all'}">
           <input type="checkbox" id="fNoSalary" ${filters.includeNoSalary ? 'checked' : ''} ${filters.minSalary === 0 ? 'disabled' : ''} />
           Include no-salary posts
+        </label>
+        <label class="filter-check ${filters.maxMiles === 0 ? 'disabled' : ''}" title="${filters.maxMiles === 0 ? 'Only applies when a distance is set' : 'Some postings give only a county or region, so distance is unknown'}">
+          <input type="checkbox" id="fNoDistance" ${filters.includeNoDistance ? 'checked' : ''} ${filters.maxMiles === 0 ? 'disabled' : ''} />
+          Include unknown distance
         </label>
         <label class="filter-check" title="Hides Lead / Manager / Director / Principal / Architect-level titles">
           <input type="checkbox" id="fHideSenior" ${filters.hideSenior ? 'checked' : ''} />
@@ -2809,6 +2887,12 @@
     if (fit) fit.addEventListener('change', e => { filters.minFit = parseInt(e.target.value); onChange(); });
     const sort = document.getElementById('fSort');
     if (sort) sort.addEventListener('change', e => { filters.sortBy = e.target.value; onChange(); });
+    const wtSel = document.getElementById('fWorkType');
+    if (wtSel) wtSel.addEventListener('change', e => { filters.workType = e.target.value; onChange(); });
+    const miSel = document.getElementById('fMiles');
+    if (miSel) miSel.addEventListener('change', e => { filters.maxMiles = parseInt(e.target.value); onChange(); });
+    const noDist = document.getElementById('fNoDistance');
+    if (noDist) noDist.addEventListener('change', e => { filters.includeNoDistance = e.target.checked; onChange(); });
     const noSal = document.getElementById('fNoSalary');
     if (noSal) noSal.addEventListener('change', e => { filters.includeNoSalary = e.target.checked; onChange(); });
     const showDis = document.getElementById('fShowDismissed');
@@ -3099,6 +3183,7 @@
             ${showLaneTag && p.laneTitle ? `<span class="card-lane-tag">${escapeHtml(p.laneTitle)}</span>` : ''}
             <div class="posting-title">
               ${escapeHtml(p.title)}
+              ${isLive ? workTypeBadge(p) : ''}
               ${isSeniorRole(p.title) ? '<span class="senior-badge" title="Lead/Manager-level — likely above your target band">SENIOR</span>' : ''}
               ${p.dupeCount > 1 ? `<span class="dupe-badge" title="This employer posted ${p.dupeCount} near-identical listings">×${p.dupeCount}</span>` : ''}
             </div>
@@ -3563,17 +3648,17 @@
     if (stripView === 'top') {
       const anyFetched = Object.keys(liveData).length > 0;
       const ranked = intelJobs(pooledLanes())
-        .filter(j => j.fit.score >= boardSettings.stripMin)
+        .filter(j => j.fit.score >= boardSettings.stripMin && passesWhere(j))
         .sort((x, y) => (y.fit.score - x.fit.score) || (y.tags.length - x.tags.length) || (new Date(y.created || 0) - new Date(x.created || 0)))
         .slice(0, boardSettings.stripN);
       cards = ranked.map(j => ({
         id: j.id, title: j.title, company: j.company, url: j.url, laneId: j.laneId, laneTitle: j.laneTitle,
-        meta: [(j.rawSalaryMin || j.rawSalaryMax) ? formatSalary(j.rawSalaryMin, j.rawSalaryMax) : '', j.created ? postedAgoLabel(j.created) : '', 'via ' + (j.source || 'Adzuna').replace(/ \((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/, ' careers')].filter(Boolean).join(' · '),
+        meta: [(WT_LABEL[j.workType] || 'ON-SITE').toLowerCase() + (j.workType !== 'remote' && j.miles != null ? ` ${j.miles} mi` : ''), (j.rawSalaryMin || j.rawSalaryMax) ? formatSalary(j.rawSalaryMin, j.rawSalaryMax) : '', j.created ? postedAgoLabel(j.created) : '', 'via ' + (j.source || 'Adzuna').replace(/ \((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/, ' careers')].filter(Boolean).join(' · '),
         why: j.fit.hits.slice(0, 2).join(', '), blockers: j.fit.blockers,
         _fit: j.fit.score, _new: newIds.has(String(j.id)), _starred: !!starredPostings[j.id], _lanes: j.lanes.size,
       }));
       sub.textContent = !anyFetched ? 'Loading live postings…'
-        : cards.length ? `Your ${cards.length} best-matching live postings from ${includeLower() ? 'all lanes' : 'your top priorities'}, ranked by fit (${boardSettings.stripMin}+ only, duplicates removed) · click a card to open its lane`
+        : cards.length ? `Your ${cards.length} best-matching live postings from ${includeLower() ? 'all lanes' : 'your top priorities'}${filters.workType === 'remote' ? ', remote only' : filters.workType !== 'any' ? ', ' + ({ commute: 'on-site / hybrid / field', onsite: 'on-site only', hybrid: 'hybrid only', field: 'field / travel only' })[filters.workType] : ''}${filters.maxMiles ? `, within ${filters.maxMiles} mi` : ''}, ranked by fit (${boardSettings.stripMin}+ only, duplicates removed) · click a card to open its lane`
         : 'No live posting scores ${boardSettings.stripMin}+ right now — check back after the next refresh';
     } else {
       cards = starredList.map(p => ({ ...p, _fit: weekRelevance(p), _new: newIds.has(String(p.id)), _starred: true }))
