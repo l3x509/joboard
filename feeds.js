@@ -118,11 +118,8 @@ const WORKDAY = [
   { company: 'BD (Becton Dickinson)', host: 'bdx.wd1.myworkdayjobs.com', tenant: 'bdx', site: 'EXTERNAL_CAREER_SITE_USA' },
   { company: 'Abbott', host: 'abbott.wd5.myworkdayjobs.com', tenant: 'abbott', site: 'abbottcareers' },
   { company: 'Insulet', host: 'insulet.wd5.myworkdayjobs.com', tenant: 'insulet', site: 'insuletcareers' },
-  { company: 'Hologic', host: 'hologic.wd1.myworkdayjobs.com', tenant: 'hologic', site: 'Hologic_Careers' },
-  { company: 'Akamai', host: 'akamai.wd1.myworkdayjobs.com', tenant: 'akamai', site: 'akamaicareers' },
   { company: 'State Street', host: 'statestreet.wd1.myworkdayjobs.com', tenant: 'statestreet', site: 'Global' },
   { company: 'CVS Health', host: 'cvshealth.wd1.myworkdayjobs.com', tenant: 'cvshealth', site: 'CVS_Health_Careers' },
-  { company: 'Harvard University', host: 'harvard.wd1.myworkdayjobs.com', tenant: 'harvard', site: 'Harvard_Careers', region: 'ne' },
 ];
 // Extra tenants without a code change: WORKDAY_EXTRA="Company|host|tenant|site|ne;Company2|..."
 (process.env.WORKDAY_EXTRA || '').split(';').map(s => s.trim()).filter(Boolean).forEach(s => {
