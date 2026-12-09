@@ -25,7 +25,7 @@ const UA = { 'User-Agent': 'OpsBoard personal job dashboard (single user)' };
 const LANE_RULES = [
   ['ophth', /\b(ophthalm\w*|optometr\w*|retina\w*|oct|eye ?care|optical coherence)\b/i],
   ['mdcs', /((medical device|biomed\w*|bmet|clinical engineer\w*|iomt|htm|healthcare technology)[\s\S]{0,40}(security|cyber\w*))|((security|cyber\w*)[\s\S]{0,40}(medical device|iomt|clinical|healthcare))/i],
-  ['bmet', /\b(biomedical|bmet|clinical engineer\w*|htm technician|healthcare technology management|imaging (service|engineer|technician))\b/i],
+  ['bmet', /\b(biomedical|bmet|clinical engineer\w*|htm technician|healthcare technology management|imaging (service|engineer|technician)|imaging equipment (technician|specialist))\b/i],
   ['e911', /\b(911|ng911|e911|psap|emergency communications)\b/i],
   ['field', /\b(field (service|engineer|technician|support|application)|service engineer|customer service engineer|service technician|installation (engineer|technician)|on-?site (technician|engineer|support)|depot technician)\b/i],
   ['cloudsec', /\b(cloud security|azure security|aws security|cloud (infrastructure|platform) security)\b/i],
@@ -34,7 +34,7 @@ const LANE_RULES = [
   ['clinapp', /\b(clinical (application|applications) specialist|application(s)? specialist|clinical specialist|implementation (engineer|specialist)|deployment engineer|customer success engineer|solutions engineer)\b/i],
   ['netqeng', /\b(network (engineer|administrator|technician|specialist)|network infrastructure)\b/i],
   ['noc', /\b(noc|network operations|systems administrator|system administrator|sysadmin|it operations|infrastructure (engineer|technician|specialist))\b/i],
-  ['desktop', /\b(desktop support|help ?desk|service desk|end.user (support|computing)|it support|technical support (specialist|engineer|technician|analyst)|it technician|deskside|field technician)\b/i],
+  ['desktop', /\b(desktop support|help ?desk|service desk|end.user (support|computing)|it support|technical support (specialist|engineer|technician|analyst)|it technician|deskside|field technician|deployment technician|refresh technician|imac technician)\b/i],
 ];
 function classifyLane(title) {
   const t = title || '';

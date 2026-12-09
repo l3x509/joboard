@@ -220,6 +220,18 @@
   .nav-check-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
   .nav-check-dot.checked { background: var(--green); }
   .nav-divider { border-top: 1px solid var(--line); margin: 8px 14px; }
+  .nav-section { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 4px; font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-faint); }
+  .nav-section.top { color: var(--amber); }
+  .nav-section { gap: 8px; }
+  .nav-section span:last-child { white-space: nowrap; text-transform: none; letter-spacing: 0; }
+  .nav-section.toggle { cursor: pointer; user-select: none; }
+  .nav-section.toggle:hover { color: var(--text); }
+  .nav-item.lower .nav-label { opacity: .78; }
+  .tier-btn { background: none; border: 1px solid var(--line); color: var(--text-faint); border-radius: 4px; padding: 4px 8px; font: inherit; font-size: 11.5px; cursor: pointer; margin-right: 6px; }
+  .tier-btn:hover { color: var(--text); border-color: var(--text-faint); }
+  .tier-pill { display: inline-block; font-family: var(--mono); font-size: 10px; padding: 1px 6px; border-radius: 3px; margin-left: 8px; vertical-align: middle; border: 1px solid var(--line); color: var(--text-faint); }
+  .tier-pill.top { border-color: var(--amber); color: var(--amber); }
+  .pool-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--text-faint); margin-top: 6px; cursor: pointer; }
   .nav-item.all-lanes .nav-num { color: var(--amber); }
   .nav-item.dim .nav-label { color: var(--text-faint); }
   .nav-count.zero { color: var(--text-faint); background: transparent; border: 1px solid var(--line); }
@@ -1150,9 +1162,35 @@
   function payOf(j) { return j.rawSalaryMax || j.rawSalaryMin || null; }
 
   // One record per unique posting, remembering every lane it was found in.
-  function intelJobs() {
+  // ===== Lane priorities =====
+  // Top priorities are the lanes you can get hired into fastest; they drive All Lanes, Top Fit,
+  // "new since last visit" and the counts. Lower priorities keep collecting jobs (the server
+  // refreshes them once a day instead of every 6 h) and are one click away in the left rail.
+  // Your choices are saved in this browser; the defaults below apply anywhere else.
+  const LANE_TIERS_KEY = 'lane-tiers-v1', INCLUDE_LOWER_KEY = 'include-lower-v1', LOWER_OPEN_KEY = 'lower-open-v1';
+  const DEFAULT_TOP_LANES = ['field', 'noc', 'desktop', 'bmet'];
+  // Display order: top lanes by how fast they can turn into an offer, then lower lanes by fit.
+  const LANE_ORDER = ['field', 'noc', 'desktop', 'bmet', 'cyber', 'netqeng', 'mdcs', 'e911', 'ophth', 'healthit', 'cloudsec', 'clinapp', 'ngo'];
+  let laneTiers = loadJSON(LANE_TIERS_KEY, {});
+  function isTopLane(id) { return laneTiers[id] ? laneTiers[id] === 'top' : DEFAULT_TOP_LANES.includes(id); }
+  function laneRank(l) { const i = LANE_ORDER.indexOf(l.id); return i < 0 ? 100 + (l.num || 0) : i; }
+  function orderedLanes() { return [...LANES].sort((a, b) => laneRank(a) - laneRank(b)); }
+  function topLanes() { return orderedLanes().filter(l => isTopLane(l.id)); }
+  function lowerLanes() { return orderedLanes().filter(l => !isTopLane(l.id)); }
+  function includeLower() { return !!loadJSON(INCLUDE_LOWER_KEY, false); }
+  function pooledLanes() { return includeLower() ? orderedLanes() : topLanes(); }
+  function lowerOpen() { return !!loadJSON(LOWER_OPEN_KEY, false); }
+  function setLaneTier(id, tier) {
+    laneTiers[id] = tier; saveJSON(LANE_TIERS_KEY, laneTiers);
+    if (tier === 'lower' && !lowerOpen()) saveJSON(LOWER_OPEN_KEY, true); // keep the lane you just moved in sight
+    showToast(`${laneLabel(id)} moved to ${tier === 'top' ? 'top priorities' : 'lower priorities'}`);
+    renderNav(); renderMain(); renderWeekStrip();
+  }
+  function resetLaneTiers() { laneTiers = {}; saveJSON(LANE_TIERS_KEY, {}); renderNav(); renderMain(); renderWeekStrip(); showToast('Priorities reset to the defaults'); }
+
+  function intelJobs(lanes = LANES) {
     const byId = new Map();
-    LANES.forEach(l => {
+    lanes.forEach(l => {
       const d = liveData[l.id];
       if (!d || !d.jobs) return;
       d.jobs.forEach(raw => {
@@ -2406,7 +2444,7 @@
   function jobsForLane(laneId) {
     if (laneId === ALL_LANES_ID) {
       const all = [];
-      LANES.forEach(l => {
+      pooledLanes().forEach(l => {
         const d = liveData[l.id];
         if (d && d.jobs) d.jobs.forEach(j => all.push(normalizeJob(j, l.id)));
       });
@@ -2551,20 +2589,34 @@
       </div>
       <div class="nav-divider"></div>`;
 
-    el.innerHTML = allItem + LANES.map(l => {
+    const laneItem = (l, i, tier) => {
       const count = anyFetched ? filteredJobsForLane(l.id).length : null;
       return `
-      <div class="nav-item ${l.id === activeLane ? 'active' : ''} ${count === 0 ? 'dim' : ''}" data-nav="${l.id}">
-        <span class="nav-num">${String(l.num).padStart(2,'0')}</span>
+      <div class="nav-item ${tier} ${l.id === activeLane ? 'active' : ''} ${count === 0 ? 'dim' : ''}" data-nav="${l.id}">
+        <span class="nav-num">${String(i + 1).padStart(2,'0')}</span>
         <span class="nav-label">${escapeHtml(l.title)}</span>
         <span class="nav-badges">
           ${count !== null ? `<span class="nav-count ${count === 0 ? 'zero' : ''}">${count}</span>` : ''}
           <span class="nav-check-dot" id="navdot-${l.id}"></span>
         </span>
       </div>`;
-    }).join('') + `
+    };
+    const top = topLanes(), lower = lowerLanes();
+    // Opening a lower lane directly (e.g. from a Top Fit card) shows the section.
+    const open = lowerOpen() || lower.some(l => l.id === activeLane);
+    const lowerTotal = anyFetched ? lower.reduce((n, l) => n + filteredJobsForLane(l.id).length, 0) : null;
+    el.innerHTML = allItem +
+      `<div class="nav-section top"><span>Top priorities</span><span>${top.length}</span></div>` +
+      (top.length ? top.map((l, i) => laneItem(l, i, 'top')).join('') : '<div class="nav-footnote">No top lanes — open a lane and click “Move to top priorities”.</div>') +
+      `<div class="nav-divider"></div>
+      <div class="nav-section toggle" id="lowerToggle" role="button" aria-expanded="${open}" tabindex="0"><span>${open ? '▾' : '▸'} Lower priorities</span><span>${lower.length} lane${lower.length === 1 ? '' : 's'}${lowerTotal !== null ? ` · ${lowerTotal} job${lowerTotal === 1 ? '' : 's'}` : ''}</span></div>` +
+      (open ? lower.map((l, i) => laneItem(l, i, 'lower')).join('') : '') + `
       <div class="nav-divider"></div>
       <div class="nav-footnote">↑↓ to move · Enter to open<br>Counts reflect active filters</div>`;
+    const tog = document.getElementById('lowerToggle');
+    const flip = () => { saveJSON(LOWER_OPEN_KEY, !open); if (open && lower.some(l => l.id === activeLane)) activeLane = ALL_LANES_ID; renderNav(); if (activeLane === ALL_LANES_ID) renderMain(); };
+    tog.addEventListener('click', flip);
+    tog.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
     el.querySelectorAll('[data-nav]').forEach(item => {
       item.addEventListener('click', () => selectLane(item.getAttribute('data-nav')));
     });
@@ -2675,18 +2727,22 @@
       <div class="lane-header">
         <div class="lane-header-top">
           <div>
-            <h1 class="lane-title">All Lanes</h1>
-            <div class="lane-sub">Every live posting across all 13 lanes, pooled and filterable</div>
+            <h1 class="lane-title">${includeLower() ? 'All Lanes' : 'Top Priorities'}</h1>
+            <div class="lane-sub">${includeLower() ? `Every live posting across all ${LANES.length} lanes, pooled and filterable` : `Live postings from your ${topLanes().length} top-priority lanes (${topLanes().map(l => laneLabel(l.id)).join(', ')}), pooled and filterable`}</div>
+            <label class="pool-toggle"><input type="checkbox" id="includeLowerChk" ${includeLower() ? 'checked' : ''}> Include lower priorities here and in Top Fit</label>
           </div>
         </div>
       </div>` : `
       <div class="lane-header">
         <div class="lane-header-top">
           <div>
-            <h1 class="lane-title">${escapeHtml(lane.title)}</h1>
+            <h1 class="lane-title">${escapeHtml(lane.title)}<span class="tier-pill ${isTopLane(lane.id) ? 'top' : ''}">${isTopLane(lane.id) ? 'TOP PRIORITY' : 'LOWER PRIORITY'}</span></h1>
             <div class="lane-sub">${escapeHtml(lane.sub)}</div>
           </div>
-          <button class="checked-btn" id="checkedBtn" data-check="${lane.id}">Mark checked today</button>
+          <div style="display:flex;align-items:center;">
+            <button class="tier-btn" id="tierBtn" data-tier-lane="${lane.id}" data-tier-to="${isTopLane(lane.id) ? 'lower' : 'top'}">${isTopLane(lane.id) ? '↓ Move to lower priorities' : '↑ Move to top priorities'}</button>
+            <button class="checked-btn" id="checkedBtn" data-check="${lane.id}">Mark checked today</button>
+          </div>
         </div>
         ${(!lane.postings.length && lane.snapshot) ? `<div class="context-note">${escapeHtml(lane.snapshot)}</div>` : ''}
       </div>`;
@@ -2703,7 +2759,7 @@
       ${filterBarHtml(shown.length, totalJobs, irrelevantCountForLane(activeLane))}
       <div class="pane-row">
         <div class="pane">
-          <div class="pane-head"><span class="pane-head-label live">Live — Adzuna · The Muse · company boards</span></div>
+          <div class="pane-head"><span class="pane-head-label live">Live — Adzuna · company career sites · job boards · remote boards</span></div>
           <div class="pane-body" id="livePaneBody">${liveHtml}</div>
         </div>
       </div>
@@ -2711,6 +2767,11 @@
     `;
 
     wireFilterBar();
+
+    const lowerChk = document.getElementById('includeLowerChk');
+    if (lowerChk) lowerChk.addEventListener('change', e => { saveJSON(INCLUDE_LOWER_KEY, e.target.checked); renderNav(); renderMain(); renderWeekStrip(); });
+    const tierBtn = document.getElementById('tierBtn');
+    if (tierBtn) tierBtn.addEventListener('click', () => { setLaneTier(tierBtn.getAttribute('data-tier-lane'), tierBtn.getAttribute('data-tier-to')); fetchLivePostings(); });
 
     if (!isAll) {
       document.getElementById('checkedBtn').addEventListener('click', async () => {
@@ -3096,7 +3157,7 @@
   async function fetchLivePostings() {
     setApiStatus('Fetching…', false);
     try {
-      const res = await fetch('/api/jobs/all');
+      const res = await fetch('/api/jobs/all?top=' + encodeURIComponent(topLanes().map(l => l.id).join(',')));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       // Company boards you added yourself in ☰ Advanced → Sources
@@ -3145,6 +3206,8 @@
     if (!h) { el.hidden = true; return; }
     const daysOld = h.newestPosting ? Math.floor((Date.now() - h.newestPosting) / 86400000) : null;
     const problems = [];
+    const short = t => String(t || '').replace(/https?:\/\/\S+/g, '[link]');
+    h.adzuna.lastError = h.adzuna.lastError && short(h.adzuna.lastError); h.muse.error = h.muse.error && short(h.muse.error); (h.feeds || []).forEach(f => { f.error = f.error && short(f.error); });
     if (h.adzuna.lastError) problems.push(`Adzuna failing${h.adzuna.lastOkAt ? ` since after ${new Date(h.adzuna.lastOkAt).toLocaleDateString()}` : ''}: ${escapeHtml(h.adzuna.lastError.slice(0, 120))}`);
     if (h.muse.error) problems.push(`The Muse: ${escapeHtml(h.muse.error)}`);
     (h.feeds || []).filter(f => f.error).forEach(f => problems.push(`${escapeHtml(f.label)}: ${escapeHtml(f.error.slice(0, 100))}`));
@@ -3163,7 +3226,7 @@
     const btn = document.getElementById('searchEverywhereBtn');
     btn.disabled = true;
     try {
-      const r = await fetch('/api/feeds/refresh?deep=true', { method: 'POST' });
+      const r = await fetch('/api/feeds/refresh?deep=true&top=' + encodeURIComponent(topLanes().map(l => l.id).join(',')), { method: 'POST' });
       const d = await r.json();
       showToast(`Searching ${d.started.length} sources — new postings appear in about a minute`);
       setTimeout(() => fetchLivePostings(), 45000);
@@ -3378,7 +3441,7 @@
     if (!document.getElementById('advBackdrop').hidden) return;
     const tag = (document.activeElement.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-    const navIds = isBizView(activeLane) ? BIZ_VIEWS.map(v => v.id) : [INTEL_ID, ALL_LANES_ID, TARGETS_ID, ...LANES.map(l => l.id)];
+    const navIds = isBizView(activeLane) ? BIZ_VIEWS.map(v => v.id) : [INTEL_ID, ALL_LANES_ID, TARGETS_ID, ...topLanes().map(l => l.id), ...((lowerOpen() || lowerLanes().some(l => l.id === activeLane)) ? lowerLanes().map(l => l.id) : [])];
     const idx = navIds.indexOf(activeLane);
     if (e.key === 'ArrowDown') { e.preventDefault(); selectLane(navIds[Math.min(idx + 1, navIds.length - 1)]); }
     if (e.key === 'ArrowUp') { e.preventDefault(); selectLane(navIds[Math.max(idx - 1, 0)]); }
@@ -3432,12 +3495,13 @@
     const allIdsThisFetch = [];
     const keysThisFetch = new Set(); // same posting fetched by several lanes, or reposted by an agency
 
+    const pooledIds = new Set(pooledLanes().map(l => l.id));
     Object.entries(allLaneResults).forEach(([laneId, jobs]) => {
       const lane = LANES.find(l => l.id === laneId);
       (jobs || []).forEach(j => {
         if (!j.id) return;
-        allIdsThisFetch.push(j.id);
-        if (!seenSet.has(j.id) && !dismissedIds[j.id]) {
+        allIdsThisFetch.push(j.id); // lower-lane jobs are marked seen too, so promoting a lane later doesn't flood "new"
+        if (pooledIds.has(laneId) && !seenSet.has(j.id) && !dismissedIds[j.id]) {
           const norm = normalizeJob(j, laneId);
           const k = dedupeKey(norm);
           if (keysThisFetch.has(k) || isIrrelevantRole(j.title)) return;
@@ -3498,7 +3562,7 @@
     let cards;
     if (stripView === 'top') {
       const anyFetched = Object.keys(liveData).length > 0;
-      const ranked = intelJobs()
+      const ranked = intelJobs(pooledLanes())
         .filter(j => j.fit.score >= boardSettings.stripMin)
         .sort((x, y) => (y.fit.score - x.fit.score) || (y.tags.length - x.tags.length) || (new Date(y.created || 0) - new Date(x.created || 0)))
         .slice(0, boardSettings.stripN);
@@ -3509,7 +3573,7 @@
         _fit: j.fit.score, _new: newIds.has(String(j.id)), _starred: !!starredPostings[j.id], _lanes: j.lanes.size,
       }));
       sub.textContent = !anyFetched ? 'Loading live postings…'
-        : cards.length ? `Your ${cards.length} best-matching live postings, ranked by fit (${boardSettings.stripMin}+ only, duplicates removed) · click a card to open its lane`
+        : cards.length ? `Your ${cards.length} best-matching live postings from ${includeLower() ? 'all lanes' : 'your top priorities'}, ranked by fit (${boardSettings.stripMin}+ only, duplicates removed) · click a card to open its lane`
         : 'No live posting scores ${boardSettings.stripMin}+ right now — check back after the next refresh';
     } else {
       cards = starredList.map(p => ({ ...p, _fit: weekRelevance(p), _new: newIds.has(String(p.id)), _starred: true }))
@@ -3651,6 +3715,10 @@
         ${chk('advShowDismissed', filters.showDismissed, 'Show dismissed postings', 'Bring back everything you dismissed, greyed out.')}
         ${sel('advMinFit', filters.minFit, 'Minimum fit in lanes', 'Lane lists only.', [[0, 'Any'], [22, 'Possible+ (22)'], [55, 'Strong only (55)']])}
         ${sel('advMinPay', filters.minSalary, 'Minimum pay in lanes', 'Postings with no salary listed are kept.', [[0, 'Any'], [70000, '$70K+'], [80000, '$80K+'], [100000, '$100K+']])}
+      </div>
+      <div class="adv-sec"><h3>Lane priorities <span class="isec-sub">top lanes drive All Lanes, Top Fit and NEW badges, and refresh every 6 h · lower lanes refresh daily</span></h3>
+        ${orderedLanes().map(l => `<div class="adv-set"><label for="advTier-${l.id}">${escapeHtml(l.title)}</label><select id="advTier-${l.id}" data-advtier="${l.id}"><option value="top" ${isTopLane(l.id) ? 'selected' : ''}>Top priority</option><option value="lower" ${isTopLane(l.id) ? '' : 'selected'}>Lower priority</option></select></div>`).join('')}
+        <div class="adv-btns" style="margin-top:10px"><button class="curated-collapse-btn" id="advResetTiers">Reset to default priorities</button></div>
       </div>
       <div class="adv-sec"><h3>Top Fit strip</h3>
         ${sel('advStripMin', boardSettings.stripMin, 'Minimum relevance to appear', 'Postings below this never show in the strip.', [[22, '22 · possible fit'], [35, '35'], [45, '45'], [55, '55 · strong fit only']])}
@@ -3809,6 +3877,8 @@
     setB('advLanding', 'landing', el => el.value);
     const goal = body.querySelector('#advGoal'); if (goal) goal.addEventListener('change', () => { const p = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' }); p.weeklyGoal = Math.max(1, parseInt(goal.value, 10) || 10); saveJSON(INTEL_PREFS_KEY, p); refreshBoard(); });
     const end = body.querySelector('#advEnd'); if (end) end.addEventListener('change', () => { const p = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' }); p.endDate = end.value; saveJSON(INTEL_PREFS_KEY, p); refreshBoard(); });
+    body.querySelectorAll('[data-advtier]').forEach(sel => sel.addEventListener('change', () => { setLaneTier(sel.getAttribute('data-advtier'), sel.value); fetchLivePostings(); }));
+    const resetTiers = body.querySelector('#advResetTiers'); if (resetTiers) resetTiers.addEventListener('click', () => { resetLaneTiers(); renderAdv(); fetchLivePostings(); });
     const reset = body.querySelector('#advResetSettings'); if (reset) reset.addEventListener('click', () => { boardSettings = { ...BOARD_DEFAULTS }; saveBoardSettings(); filters = { ...FILTER_DEFAULTS }; persistFilters(); refreshBoard(); renderLeads(); showToast('Settings reset to defaults'); });
     // Data
     const exp = body.querySelector('#advExport'); if (exp) exp.addEventListener('click', () => {

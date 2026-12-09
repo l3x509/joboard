@@ -36,11 +36,11 @@ const HOME = process.env.FEEDS_HOME || 'Boston, MA';
 
 // Search phrases per lane for the keyword-search feeds (USAJOBS, Jooble, JSearch).
 const TERMS = {
-  noc: ['NOC engineer', 'network operations center'],
-  field: ['field service engineer', 'field service technician'],
+  noc: ['NOC engineer', 'NOC technician', 'network operations center'],
+  field: ['field service engineer', 'field service technician', 'imaging service engineer'],
   cyber: ['SOC analyst', 'cybersecurity analyst'],
   e911: ['NG911 911 engineer'],
-  desktop: ['desktop support technician'],
+  desktop: ['desktop support technician', 'deployment technician'],
   mdcs: ['medical device cybersecurity'],
   bmet: ['biomedical equipment technician', 'clinical engineering technician'],
   healthit: ['Epic analyst', 'clinical systems analyst'],
@@ -49,6 +49,15 @@ const TERMS = {
   netqeng: ['network engineer'],
   ophth: ['ophthalmic technician service'],
 };
+
+// Top-priority lanes (sent by the dashboard). Keyword feeds with a quota search these first,
+// and JSearch searches ONLY these, so its small free quota goes where it matters.
+let topLanes = (process.env.TOP_LANES || 'field,noc,desktop,bmet').split(',').map(x => x.trim());
+function setTop(list) { if (Array.isArray(list) && list.length) topLanes = list.filter(k => TERMS[k]); }
+function termsInOrder(onlyTop = false) {
+  const keys = [...topLanes, ...Object.keys(TERMS).filter(k => !topLanes.includes(k))];
+  return (onlyTop ? topLanes : keys).filter(k => TERMS[k]).map(k => TERMS[k]);
+}
 
 // ---------------------------------------------------------------------------
 // Persisted state: jobs per feed, status, call counters
@@ -177,7 +186,7 @@ async function fetchUsajobs() {
   const key = process.env.USAJOBS_API_KEY, email = process.env.USAJOBS_EMAIL;
   if (!key || !email) return { skipped: 'Set USAJOBS_API_KEY and USAJOBS_EMAIL (free at developer.usajobs.gov)' };
   const out = [];
-  for (const phrases of Object.values(TERMS)) {
+  for (const phrases of termsInOrder()) {
     for (const phrase of phrases) {
       const u = new URL('https://data.usajobs.gov/api/search');
       u.searchParams.set('Keyword', phrase);
@@ -209,7 +218,7 @@ async function fetchJooble() {
   if (!key) return { skipped: 'Set JOOBLE_API_KEY (free at jooble.org/api/about)' };
   const dailyCap = Number(process.env.JOOBLE_DAILY_LIMIT || 60);
   const out = [];
-  for (const phrases of Object.values(TERMS)) {
+  for (const phrases of termsInOrder()) {
     for (const phrase of phrases) {
       if (callsSince('jooble', DAY) >= dailyCap) break;
       countCall('jooble');
@@ -237,7 +246,7 @@ async function fetchJsearch() {
   const cap = Number(process.env.JSEARCH_MONTHLY_LIMIT || 150);
   const out = [];
   let stopped = null;
-  for (const phrases of Object.values(TERMS)) {
+  for (const phrases of termsInOrder(true)) {
     if (callsThisMonth('jsearch') >= cap) { stopped = `Monthly limit of ${cap} calls reached`; break; }
     const u = new URL('https://jsearch.p.rapidapi.com/search');
     u.searchParams.set('query', `${phrases.join(' OR ')} near ${HOME}`);
@@ -368,4 +377,4 @@ function status() {
 setTimeout(() => refresh(), 15000);
 setInterval(() => refresh(), 30 * 60 * 1000).unref();
 
-module.exports = { refresh, lanes, status, runFeed, FEEDS };
+module.exports = { refresh, lanes, status, runFeed, setTop, FEEDS };

@@ -41,7 +41,7 @@ app.get('/', (req, res) => {
 const LANES = {
   noc: {
     label: 'NOC / IT Support',
-    what: ['NOC engineer', 'network operations'],
+    what: ['NOC engineer', 'network operations', 'NOC technician'],
     where: 'Boston MA',
   },
   field: {
@@ -62,7 +62,7 @@ const LANES = {
   },
   desktop: {
     label: 'Desktop Support',
-    what: ['desktop support', 'end user support specialist'],
+    what: ['desktop support', 'end user support specialist', 'deployment technician', 'IT support technician'],
     where: 'Boston MA',
   },
   mdcs: {
@@ -72,7 +72,7 @@ const LANES = {
   },
   bmet: {
     label: 'BMET / Clinical Engineering',
-    what: ['biomedical equipment technician', 'BMET', 'clinical engineer'],
+    what: ['biomedical equipment technician', 'BMET', 'clinical engineer', 'imaging equipment technician'],
     where: 'Massachusetts',
   },
   healthit: {
@@ -104,6 +104,16 @@ const LANES = {
   // won't surface the field-based international postings that dominate that
   // lane, so it stays link-only in the dashboard (see snapshot-note there).
 };
+
+// Lane priorities. The dashboard sends its top-priority list with each refresh (?top=…);
+// these are the defaults. Top lanes refresh every 6 h. Lower-priority lanes are still
+// collected, but once a day, so most of the Adzuna free tier goes to the lanes that matter now.
+const DEFAULT_TOP_LANES = (process.env.TOP_LANES || 'field,noc,desktop,bmet').split(',').map(x => x.trim()).filter(Boolean);
+const LOWER_TTL_MS = 24 * 60 * 60 * 1000;
+function topFromReq(req) {
+  const list = String(req.query.top || '').split(',').map(x => x.trim()).filter(k => LANES[k]);
+  return list.length ? list : DEFAULT_TOP_LANES;
+}
 
 const LANE_CAP = 60; // was 20 — relevant postings past #20 were silently dropped
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours — keeps Adzuna calls low on the free tier
@@ -291,10 +301,10 @@ async function fetchLaneFromAdzuna(laneKey) {
   return onTopic.slice(0, LANE_CAP);
 }
 
-async function getLane(laneKey, forceRefresh = false) {
+async function getLane(laneKey, forceRefresh = false, ttl = CACHE_TTL_MS) {
   const now = Date.now();
   const cached = cache[laneKey];
-  if (!forceRefresh && cached && (now - cached.fetchedAt) < CACHE_TTL_MS) {
+  if (!forceRefresh && cached && (now - cached.fetchedAt) < ttl) {
     return { ...cached, fromCache: true };
   }
   const phrases = Array.isArray(LANES[laneKey].what) ? LANES[laneKey].what.length : 1;
@@ -354,15 +364,20 @@ app.get('/api/jobs', async (req, res) => {
 app.get('/api/jobs/all', async (req, res) => {
   try {
     const forceRefresh = req.query.refresh === 'true';
+    const top = topFromReq(req);
+    feeds.setTop(top);
     feeds.refresh({ force: forceRefresh, deep: req.query.deep === 'true' }); // background
-    const laneKeys = Object.keys(LANES);
+    // Top lanes first: Adzuna calls go through one queue, so they get quota before lower lanes.
+    // ?refresh=true only forces the top lanes; lower lanes keep their once-a-day pace.
+    const laneKeys = [...top, ...Object.keys(LANES).filter(k => !top.includes(k))];
     const results = await Promise.all(
       laneKeys.map(async (key) => {
+        const isTop = top.includes(key);
         try {
-          const result = await getLane(key, forceRefresh);
-          return [key, { label: LANES[key].label, ...result }];
+          const result = await getLane(key, forceRefresh && isTop, isTop ? CACHE_TTL_MS : LOWER_TTL_MS);
+          return [key, { label: LANES[key].label, tier: isTop ? 'top' : 'lower', ...result }];
         } catch (err) {
-          return [key, { label: LANES[key].label, error: err.message, jobs: [] }];
+          return [key, { label: LANES[key].label, tier: isTop ? 'top' : 'lower', error: err.message, jobs: [] }];
         }
       })
     );
@@ -380,6 +395,7 @@ app.get('/api/jobs/all', async (req, res) => {
 
 // Start a refresh of the other sources without loading jobs. ?deep=true includes JSearch.
 app.post('/api/feeds/refresh', (req, res) => {
+  feeds.setTop(topFromReq(req));
   const started = feeds.refresh({ force: true, deep: req.query.deep === 'true' || (req.body && req.body.deep) });
   res.json({ started, feeds: feeds.status() });
 });
