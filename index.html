@@ -138,6 +138,10 @@
   .scout-send-btn:disabled { opacity: .4; cursor: default; }
   .api-status { font-family: var(--mono); font-size: 10.5px; color: var(--text-faint); }
   .api-status.warn { color: var(--amber); }
+  .health-banner { margin: 0 0 8px; padding: 7px 10px; border: 1px solid var(--red); border-radius: 4px; background: rgba(220,60,60,.08); font-size: 12.5px; line-height: 1.45; }
+  .health-banner.amber { border-color: var(--amber); background: rgba(230,160,40,.08); }
+  .health-banner b { color: var(--text); }
+  .health-banner button { margin-left: 8px; }
   .toast {
     position: fixed; top: 62px; right: 18px; background: var(--panel-2); border: 1px solid var(--teal);
     color: var(--text); font-family: var(--mono); font-size: 11.5px; padding: 8px 14px; border-radius: 6px;
@@ -674,6 +678,7 @@
       <span class="api-status biz-only" id="bizStatus">Business data not refreshed yet</span>
       <button class="tb-btn biz-only" id="bizRefreshBtn" title="Free: pulls the latest feed items, reloads hot finds, Show HN launches, your last signal search and the AI spend meter. Never starts a paid AI call.">🔄 Refresh Business</button>
       <button class="tb-btn job-only" id="fetchLiveBtn">🔄 Refresh Live</button>
+      <button class="tb-btn job-only" id="searchEverywhereBtn" title="Re-pulls every source now (company career sites, USAJOBS, Jooble, remote boards) and runs JSearch (Google Jobs: LinkedIn, Indeed, Glassdoor, ZipRecruiter) if its key is set. JSearch uses its small free monthly quota, so it only runs when you click this.">🌐 Search Everywhere</button>
       <button class="tb-btn job-only" id="checkAllBtn">⚡ Check All Boards</button>
       <button class="tb-btn scout" id="openScoutBtn">💬 Ask the Scout</button>
       <button class="tb-btn primary job-only" id="copyPromptBtn">📋 Copy Refresh Request</button>
@@ -687,6 +692,7 @@
 
 
   <div class="curated-strip">
+    <div class="health-banner job-only" id="healthBanner" hidden></div>
     <div class="curated-strip-head">
       <div>
         <div class="curated-strip-title"><span class="amber-dot"></span><span id="stripTitle">Top Fit Opportunities</span><span class="curated-strip-sub" id="curatedSub">Star a posting from any lane, or check back after refreshing live results</span></div>
@@ -3058,7 +3064,7 @@
     const other = Math.max(0, unique - shown - unrelated - dismissed);
     setApiStatus(`✓ Live — ${lastFetchedTotal} fetched · ${unique} unique · ${shown} shown`, true);
     const el = document.getElementById('apiStatus');
-    const bySrc = {}; all.forEach(j => { const k = /\((Greenhouse|Lever|Ashby|SmartRecruiters)\)$/.test(j.source || '') ? 'Company boards' : (j.source || 'Adzuna'); bySrc[k] = (bySrc[k] || 0) + 1; });
+    const bySrc = {}; all.forEach(j => { const k = /\((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/.test(j.source || '') ? 'Company boards' : (j.source || 'Adzuna'); bySrc[k] = (bySrc[k] || 0) + 1; });
     el.title = `${lastFetchedTotal} postings fetched across all lanes (${Object.entries(bySrc).map(([k, v]) => `${k} ${v}`).join(', ')})\n` +
       `− ${lastFetchedTotal - unique} duplicates (same job found by several lanes, or agency reposts)\n` +
       `= ${unique} unique postings\n` +
@@ -3113,10 +3119,45 @@
       renderNav();
       renderMain();
       renderWeekStrip();
+      renderHealthBanner();
     } catch (e) {
       setApiStatus(`Static snapshot only — live API unreachable (${e.message})`, false);
     }
   }
+
+  // Red/amber banner when postings are old or a source is failing, so stale data can't hide.
+  async function renderHealthBanner() {
+    const el = document.getElementById('healthBanner');
+    let h = null;
+    try { const r = await fetch('/api/health'); if (r.ok) h = await r.json(); } catch (e) {}
+    if (!h) { el.hidden = true; return; }
+    const daysOld = h.newestPosting ? Math.floor((Date.now() - h.newestPosting) / 86400000) : null;
+    const problems = [];
+    if (h.adzuna.lastError) problems.push(`Adzuna failing${h.adzuna.lastOkAt ? ` since after ${new Date(h.adzuna.lastOkAt).toLocaleDateString()}` : ''}: ${escapeHtml(h.adzuna.lastError.slice(0, 120))}`);
+    if (h.muse.error) problems.push(`The Muse: ${escapeHtml(h.muse.error)}`);
+    (h.feeds || []).filter(f => f.error).forEach(f => problems.push(`${escapeHtml(f.label)}: ${escapeHtml(f.error.slice(0, 100))}`));
+    const live = (h.feeds || []).filter(f => f.jobs > 0).map(f => `${escapeHtml(f.label)} ${f.jobs}`);
+    const stale = daysOld !== null && daysOld >= 3;
+    if (!stale && !problems.length) { el.hidden = true; return; }
+    el.className = 'health-banner job-only' + (stale && daysOld >= 7 ? '' : ' amber');
+    el.innerHTML = `${daysOld !== null ? `<b>Newest posting is ${daysOld} day${daysOld === 1 ? '' : 's'} old.</b> ` : ''}${problems.length ? problems.join(' · ') : ''}${live.length ? `<br>Working sources: ${live.join(', ')}` : ''}
+      <button class="curated-collapse-btn" id="healthDetailsBtn">Sources</button>`;
+    el.hidden = false;
+    const b = document.getElementById('healthDetailsBtn');
+    if (b) b.addEventListener('click', () => { if (typeof openAdv === 'function') openAdv('sources'); else document.getElementById('openAdvBtn').click(); });
+  }
+
+  document.getElementById('searchEverywhereBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('searchEverywhereBtn');
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/feeds/refresh?deep=true', { method: 'POST' });
+      const d = await r.json();
+      showToast(`Searching ${d.started.length} sources — new postings appear in about a minute`);
+      setTimeout(() => fetchLivePostings(), 45000);
+      setTimeout(() => { fetchLivePostings(); btn.disabled = false; }, 120000);
+    } catch (e) { showToast('Could not start the search: ' + e.message); btn.disabled = false; }
+  });
   document.getElementById('fetchLiveBtn').addEventListener('click', fetchLivePostings);
   document.getElementById('bizRefreshBtn').addEventListener('click', () => refreshBusiness());
   loadFilterState();
@@ -3451,7 +3492,7 @@
         .slice(0, boardSettings.stripN);
       cards = ranked.map(j => ({
         id: j.id, title: j.title, company: j.company, url: j.url, laneId: j.laneId, laneTitle: j.laneTitle,
-        meta: [(j.rawSalaryMin || j.rawSalaryMax) ? formatSalary(j.rawSalaryMin, j.rawSalaryMax) : '', j.created ? postedAgoLabel(j.created) : '', 'via ' + (j.source || 'Adzuna').replace(/ \((Greenhouse|Lever|Ashby|SmartRecruiters)\)$/, ' careers')].filter(Boolean).join(' · '),
+        meta: [(j.rawSalaryMin || j.rawSalaryMax) ? formatSalary(j.rawSalaryMin, j.rawSalaryMax) : '', j.created ? postedAgoLabel(j.created) : '', 'via ' + (j.source || 'Adzuna').replace(/ \((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/, ' careers')].filter(Boolean).join(' · '),
         why: j.fit.hits.slice(0, 2).join(', '), blockers: j.fit.blockers,
         _fit: j.fit.score, _new: newIds.has(String(j.id)), _starred: !!starredPostings[j.id], _lanes: j.lanes.size,
       }));
@@ -3668,12 +3709,18 @@
     body.innerHTML = `
       <div class="adv-sec"><h3>Where your postings come from</h3>
         <p class="adv-note">Every source is deduplicated, sorted into your lanes by job title, fit-scored and filtered the same way. LinkedIn and Indeed have no public job API — use the Indeed/LinkedIn links in each lane and ⚡ Check All Boards for those.</p>
-        <div class="adv-row"><div><b>Adzuna</b><small>Aggregates company career sites and job boards · searched per lane</small></div><div class="adv-actions"><b>${live['Adzuna'] || 0}</b></div></div>
+        <div class="adv-row"><div><b>Adzuna</b><small>Aggregates company career sites and job boards · searched per lane${st && st.adzuna ? ` · using ${escapeHtml(st.adzuna.area || '')} · ${st.adzuna.usage ? st.adzuna.usage.day : 0} calls today${st.adzuna.lastOkAt ? ` · last success ${new Date(st.adzuna.lastOkAt).toLocaleString()}` : ''}` : ''}${st && st.adzuna && st.adzuna.lastError ? ` · <span style="color:var(--red)">${escapeHtml(st.adzuna.lastError)}</span>` : ''}</small></div><div class="adv-actions"><b>${live['Adzuna'] || 0}</b></div></div>
+        ${st && st.feeds ? st.feeds.map(f => {
+          const n = Object.entries(live).filter(([k]) => k === f.label || (f.name === 'workday' && /\(Workday\)$/.test(k)) || (f.name === 'jsearch' && k.startsWith('JSearch'))).reduce((a, [, v]) => a + v, 0);
+          const when = f.okAt ? `last pull ${new Date(f.okAt).toLocaleString()} · ${f.jobs} postings in your lanes` : f.running ? 'pulling now…' : 'not pulled yet';
+          const wd = f.name === 'workday' && Array.isArray(f.detail) ? `<br>${f.detail.map(t => `${escapeHtml(t.company)}: ${t.ok ? `${t.kept} kept of ${t.total} open` : `<span style="color:var(--red)">${escapeHtml(t.error || 'no answer')}</span>`}`).join(' · ')}` : '';
+          return `<div class="adv-row"><div><b>${escapeHtml(f.label)}</b><small>${escapeHtml(f.note)} · ${f.skipped ? `<span style="color:var(--amber)">off — ${escapeHtml(f.skipped)}</span>` : when}${f.error ? ` · <span style="color:var(--red)">error: ${escapeHtml(f.error)}</span>` : ''}${wd}</small></div><div class="adv-actions"><b>${n}</b></div></div>`;
+        }).join('') : ''}
         <div class="adv-row"><div><b>The Muse</b><small>${st && st.muse.fetchedAt ? `Checked ${new Date(st.muse.fetchedAt).toLocaleString()} · ${st.muse.total} New England / remote postings in the last 60 days, ${st.muse.unmatched} matched none of your lanes` : 'Not fetched yet'}${st && st.muse.error ? ` · <span style="color:var(--red)">error: ${escapeHtml(st.muse.error)}</span>` : ''}</small></div><div class="adv-actions"><b>${live['The Muse'] || 0}</b></div></div>
         ${!st ? '<p class="adv-note" style="color:var(--red)">Could not reach the server for source status.</p>' : ''}
       </div>
       <div class="adv-sec"><h3>Company job boards (${autoBoards.length})</h3>
-        <p class="adv-note">Read straight from each company's public Greenhouse, Lever, Ashby or SmartRecruiters board. The server re-checks ${disc ? disc.checked : 'your target'} companies daily${disc && disc.ranAt ? ` (last run ${new Date(disc.ranAt).toLocaleString()})` : disc && disc.running ? ' — first run in progress, check back in a few minutes' : ''}. Companies on Workday, iCIMS or SuccessFactors (most large device makers) can't be read this way.</p>
+        <p class="adv-note">Read straight from each company's public Greenhouse, Lever, Ashby or SmartRecruiters board. The server re-checks ${disc ? disc.checked : 'your target'} companies daily${disc && disc.ranAt ? ` (last run ${new Date(disc.ranAt).toLocaleString()})` : disc && disc.running ? ' — first run in progress, check back in a few minutes' : ''}. Companies on Workday are read separately (see “Company career sites (Workday)” above); iCIMS and SuccessFactors sites can't be read.</p>
         ${autoBoards.length ? autoBoards.map(b => boardRow(statusFor(b), false)).join('') : '<div class="adv-empty">No boards found yet.</div>'}
       </div>
       <div class="adv-sec"><h3>Add a company</h3>

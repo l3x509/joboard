@@ -18,6 +18,7 @@ const cors = require('cors');
 const fetch = require('node-fetch');
 const path = require('path');
 const sources = require('./sources');
+const feeds = require('./feeds'); // Workday, USAJOBS, Jooble, JSearch, remote boards
 const niche = require('./niche'); // Business Niche finder (Scout research + HN/Reddit/YouTube signals) // The Muse + company job boards (Greenhouse/Lever/Ashby/SmartRecruiters)
 
 const app = express();
@@ -45,7 +46,8 @@ const LANES = {
   },
   field: {
     label: 'Field Service Engineer',
-    what: ['field service engineer medical device'],
+    // Was one narrow phrase ("field service engineer medical device") and often came back empty.
+    what: ['field service engineer', 'field service technician', 'field engineer medical', 'imaging service engineer', 'customer service engineer medical'],
     where: 'Massachusetts',
   },
   cyber: {
@@ -151,45 +153,111 @@ function queueAdzunaCall(fn) {
   return runNow;
 }
 
-async function fetchOnePhrase(phrase, where) {
-  if (!adzunaBudgetLeft(1)) throw new Error('Adzuna free-tier limit reached for now — showing your last saved results');
+// Words that pull in jobs nobody in IT wants (truck drivers, nurses…). Sent as what_exclude.
+const ADZUNA_EXCLUDE = process.env.ADZUNA_EXCLUDE || 'driver CDL trucking nurse RN LPN cashier pharmacist teacher warehouse forklift';
+
+// Request "shapes". Adzuna answered every call with a 503 error page from about Nov 8 on.
+// Instead of failing quietly forever, a failing shape is swapped for the next one, and the
+// one that works is remembered (and saved). Every 24 h the preferred shape is tried again.
+const ADZUNA_VARIANTS = [
+  { id: 'radius',      label: `"${ADZUNA_AREA}" + ${ADZUNA_RADIUS_KM} km`, build: (u, lane) => { u.searchParams.set('where', ADZUNA_AREA); u.searchParams.set('distance', String(ADZUNA_RADIUS_KM)); }, full: true },
+  { id: 'radius-lite', label: 'Boston + radius, fewer options', build: u => { u.searchParams.set('where', 'Boston'); u.searchParams.set('distance', String(ADZUNA_RADIUS_KM)); }, full: false },
+  { id: 'state',       label: "each lane's state", build: (u, where) => { u.searchParams.set('where', where); }, full: true },
+  { id: 'state-lite',  label: 'Massachusetts, fewer options', build: u => { u.searchParams.set('where', 'Massachusetts'); }, full: false },
+];
+const ADZUNA_STATE_FILE = pathx.join(process.env.DATA_DIR || osx.tmpdir(), 'opsboard-adzuna-state.json');
+const adzunaState = (() => { try { return JSON.parse(fsx.readFileSync(ADZUNA_STATE_FILE, 'utf8')); } catch (_) { return {}; } })();
+// variantIdx: shape in use · downUntil: pause all calls after every shape failed · lastOkAt / lastError for /api/health
+adzunaState.variantIdx = Number.isInteger(adzunaState.variantIdx) ? adzunaState.variantIdx : (AREA_MODE === 'state' ? 2 : 0);
+function saveAdzunaState() { try { fsx.writeFileSync(ADZUNA_STATE_FILE, JSON.stringify(adzunaState)); } catch (_) {} }
+function cleanError(text) { const t = (String(text).match(/<title>([^<]*)<\/title>/i) || [])[1]; return t ? t.trim() : String(text).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); }
+
+function adzunaUrl(phrase, where, variant) {
   const url = new URL(`https://api.adzuna.com/v1/api/jobs/us/search/1`);
   url.searchParams.set('app_id', APP_ID);
   url.searchParams.set('app_key', APP_KEY);
   url.searchParams.set('what', phrase);
-  if (AREA_MODE === 'radius') { url.searchParams.set('where', ADZUNA_AREA); url.searchParams.set('distance', String(ADZUNA_RADIUS_KM)); }
-  else url.searchParams.set('where', where);
-  url.searchParams.set('results_per_page', '50'); // Adzuna max per request — same API cost as 20
-  url.searchParams.set('sort_by', 'date');
-  url.searchParams.set('content-type', 'application/json');
+  variant.build(url, where);
+  if (variant.full) {
+    url.searchParams.set('results_per_page', '50'); // Adzuna max per request — same API cost as 20
+    url.searchParams.set('sort_by', 'date');
+    url.searchParams.set('max_days_old', '30');
+    if (ADZUNA_EXCLUDE) url.searchParams.set('what_exclude', ADZUNA_EXCLUDE);
+  } else {
+    url.searchParams.set('results_per_page', '20');
+  }
+  return url.toString();
+}
 
+// A single HTTP call to Adzuna. Callers must already be inside queueAdzunaCall.
+async function adzunaFetch(url) {
+  recordAdzunaCall();
+  let res;
+  try { res = await fetch(url, { timeout: 20000, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OpsBoard personal job dashboard)', Accept: 'application/json' } }); }
+  catch (e) { throw new Error(`Adzuna unreachable: ${String(e.message).replace(/https?:\/\/\S+/g, '[url]')}`); } // never echo the key-bearing URL
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    const e = new Error(`Adzuna API error ${res.status}: ${cleanError(text)}`); e.status = res.status; throw e;
+  }
+  return res.json();
+}
+function adzunaRequest(url) { return queueAdzunaCall(() => adzunaFetch(url)); }
+
+function mapAdzunaJob(j) {
+  return {
+    id: j.id,
+    title: j.title,
+    company: j.company && j.company.display_name,
+    location: j.location && j.location.display_name,
+    salaryMin: j.salary_min || null,
+    salaryMax: j.salary_max || null,
+    created: j.created,
+    url: j.redirect_url,
+    description: (j.description || '').slice(0, 280),
+    // Fuller text for skill-cluster tagging and credential/barrier stats on
+    // the Niche Intel view (the card still shows the short description).
+    text: (j.description || '').slice(0, 1500),
+    contractType: j.contract_type || null,   // 'permanent' | 'contract' | null
+    contractTime: j.contract_time || null,   // 'full_time' | 'part_time' | null
+    salaryPredicted: String(j.salary_is_predicted) === '1', // Adzuna estimate, not employer-posted
+    category: (j.category && j.category.label) || null,
+    source: 'Adzuna',
+  };
+}
+
+function pausedError() {
+  return new Error(`Adzuna paused until ${new Date(adzunaState.downUntil).toLocaleTimeString('en-US', { timeZone: 'America/New_York' })} ET after every request shape failed (${adzunaState.lastError || 'error'}) — other sources still run`);
+}
+
+// The whole try-each-shape loop runs inside the one-at-a-time Adzuna queue, so when Adzuna
+// is down only the FIRST phrase tries every shape; all others see the pause and stop
+// without spending calls (before this, one refresh during an outage used 120 calls).
+function fetchOnePhrase(phrase, where) {
   return queueAdzunaCall(async () => {
-    recordAdzunaCall();
-    const res = await fetch(url.toString());
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`Adzuna API error ${res.status}: ${text.slice(0, 300)}`);
+    if (adzunaState.downUntil && Date.now() < adzunaState.downUntil) throw pausedError();
+    // Once a day, go back to the preferred shape in case Adzuna fixed it.
+    const preferred = AREA_MODE === 'state' ? 2 : 0;
+    if (adzunaState.variantIdx !== preferred && Date.now() - (adzunaState.variantSince || 0) > 24 * 3600000) { adzunaState.variantIdx = preferred; adzunaState.variantSince = Date.now(); }
+    let lastErr;
+    for (let tries = 0; tries < ADZUNA_VARIANTS.length; tries++) {
+      const idx = (adzunaState.variantIdx + tries) % ADZUNA_VARIANTS.length;
+      if (!adzunaBudgetLeft(1)) throw new Error('Adzuna free-tier limit reached for now — showing your last saved results');
+      try {
+        const data = await adzunaFetch(adzunaUrl(phrase, where, ADZUNA_VARIANTS[idx]));
+        if (idx !== adzunaState.variantIdx) { adzunaState.variantIdx = idx; adzunaState.variantSince = Date.now(); }
+        adzunaState.lastOkAt = Date.now(); adzunaState.lastError = null; adzunaState.downUntil = 0; saveAdzunaState();
+        return (data.results || []).map(mapAdzunaJob);
+      } catch (e) {
+        lastErr = e;
+        if (e.status && e.status < 500 && e.status !== 429) break; // 4xx (bad key etc.) won't be fixed by another shape
+        await sleep(ADZUNA_REQUEST_GAP_MS);
+      }
     }
-    const data = await res.json();
-    return (data.results || []).map(j => ({
-      id: j.id,
-      title: j.title,
-      company: j.company && j.company.display_name,
-      location: j.location && j.location.display_name,
-      salaryMin: j.salary_min || null,
-      salaryMax: j.salary_max || null,
-      created: j.created,
-      url: j.redirect_url,
-      description: (j.description || '').slice(0, 280),
-      // Fuller text for skill-cluster tagging and credential/barrier stats on
-      // the Niche Intel view (the card still shows the short description).
-      text: (j.description || '').slice(0, 1500),
-      contractType: j.contract_type || null,   // 'permanent' | 'contract' | null
-      contractTime: j.contract_time || null,   // 'full_time' | 'part_time' | null
-      salaryPredicted: String(j.salary_is_predicted) === '1', // Adzuna estimate, not employer-posted
-      category: (j.category && j.category.label) || null,
-      source: 'Adzuna',
-    }));
+    adzunaState.lastError = lastErr ? lastErr.message : 'unknown error';
+    adzunaState.lastFailAt = Date.now();
+    adzunaState.downUntil = Date.now() + 2 * 3600000; // stop burning free-tier calls for 2 h
+    saveAdzunaState();
+    throw lastErr;
   });
 }
 
@@ -216,8 +284,11 @@ async function fetchLaneFromAdzuna(laneKey) {
       merged.push(job);
     }
   }
-  merged.sort((a, b) => new Date(b.created) - new Date(a.created));
-  return merged.slice(0, LANE_CAP);
+  // Drop titles that fit none of the lanes (truck drivers, data scientists, facilities techs…)
+  // so they don't take the slots of real matches. Same title rules the other sources use.
+  const onTopic = merged.filter(j => sources.classifyLane(j.title));
+  onTopic.sort((a, b) => new Date(b.created) - new Date(a.created));
+  return onTopic.slice(0, LANE_CAP);
 }
 
 async function getLane(laneKey, forceRefresh = false) {
@@ -232,6 +303,7 @@ async function getLane(laneKey, forceRefresh = false) {
     if (cached) return { ...cached, fromCache: true, note: fail.msg };
     throw new Error(fail.msg);
   }
+  if (cached && adzunaState.downUntil && now < adzunaState.downUntil) return { ...cached, fromCache: true, note: `Adzuna is failing (${adzunaState.lastError || 'error'}) — showing saved results; other sources are live` };
   if (cached && !adzunaBudgetLeft(phrases)) return { ...cached, fromCache: true, note: 'Adzuna free-tier limit near — showing saved results' };
   try {
     const jobs = await fetchLaneFromAdzuna(laneKey);
@@ -251,25 +323,38 @@ app.get('/api/status', (req, res) => {
   res.json({ status: 'ok', lanes: Object.keys(LANES), message: 'Job board API is running.' });
 });
 
-// Single lane: /api/jobs?lane=noc
+// Merge extra jobs into lane results, skipping ids already present.
+function mergeInto(out, lanesMap, countKey) {
+  Object.entries(lanesMap || {}).forEach(([lane, jobs]) => {
+    if (!out[lane]) return; // client-only lanes (e.g. UN/NGO) have no server key
+    const ids = new Set((out[lane].jobs || []).map(j => j.id));
+    const add = jobs.filter(j => !ids.has(j.id));
+    add.forEach(j => ids.add(j.id));
+    out[lane] = { ...out[lane], jobs: [...(out[lane].jobs || []), ...add], [countKey]: (out[lane][countKey] || 0) + add.length };
+  });
+}
+
+// Single lane: /api/jobs?lane=noc  (Adzuna + every other source already pulled)
 app.get('/api/jobs', async (req, res) => {
   const laneKey = req.query.lane;
   if (!laneKey || !LANES[laneKey]) {
     return res.status(400).json({ error: `Missing or invalid lane. Valid lanes: ${Object.keys(LANES).join(', ')}` });
   }
+  const out = { [laneKey]: { label: LANES[laneKey].label, jobs: [] } };
   try {
-    const forceRefresh = req.query.refresh === 'true';
-    const result = await getLane(laneKey, forceRefresh);
-    res.json({ lane: laneKey, label: LANES[laneKey].label, ...result });
-  } catch (err) {
-    res.status(502).json({ error: err.message });
-  }
+    const result = await getLane(laneKey, req.query.refresh === 'true');
+    out[laneKey] = { label: LANES[laneKey].label, ...result };
+  } catch (err) { out[laneKey].error = err.message; }
+  try { mergeInto(out, (await sources.getExtraSources(false)).lanes, 'extraCount'); } catch (_) {}
+  mergeInto(out, feeds.lanes(), 'feedCount');
+  res.json({ lane: laneKey, ...out[laneKey] });
 });
 
-// All lanes at once: /api/jobs/all
+// All lanes at once: /api/jobs/all   ?refresh=true re-pulls everything free · ?deep=true also runs JSearch
 app.get('/api/jobs/all', async (req, res) => {
   try {
     const forceRefresh = req.query.refresh === 'true';
+    feeds.refresh({ force: forceRefresh, deep: req.query.deep === 'true' }); // background
     const laneKeys = Object.keys(LANES);
     const results = await Promise.all(
       laneKeys.map(async (key) => {
@@ -282,27 +367,61 @@ app.get('/api/jobs/all', async (req, res) => {
       })
     );
     const out = Object.fromEntries(results);
-    // Merge The Muse + company boards into the same lanes. A failure here
-    // never breaks the Adzuna results.
-    try {
-      const extra = await sources.getExtraSources(forceRefresh);
-      Object.entries(extra.lanes).forEach(([lane, jobs]) => {
-        if (!out[lane]) return; // client-only lanes (e.g. UN/NGO) have no server key
-        const ids = new Set((out[lane].jobs || []).map(j => j.id));
-        const add = jobs.filter(j => !ids.has(j.id));
-        out[lane] = { ...out[lane], jobs: [...(out[lane].jobs || []), ...add], extraCount: add.length };
-      });
-    } catch (e) {
-      console.error('Extra sources failed:', e.message);
-    }
+    // The Muse + company boards, then Workday/USAJOBS/Jooble/JSearch/remote boards.
+    // A failure in any of them never breaks the rest.
+    try { mergeInto(out, (await sources.getExtraSources(forceRefresh)).lanes, 'extraCount'); }
+    catch (e) { console.error('Extra sources failed:', e.message); }
+    mergeInto(out, feeds.lanes(), 'feedCount');
     res.json(out);
   } catch (err) {
     res.status(502).json({ error: err.message });
   }
 });
 
+// Start a refresh of the other sources without loading jobs. ?deep=true includes JSearch.
+app.post('/api/feeds/refresh', (req, res) => {
+  const started = feeds.refresh({ force: true, deep: req.query.deep === 'true' || (req.body && req.body.deep) });
+  res.json({ started, feeds: feeds.status() });
+});
+
+// One-glance health: is each source working, and how old is the newest posting?
+function adzunaHealth() {
+  const newest = Object.values(cache).reduce((m, e) => Math.max(m, ...(e.jobs || []).map(j => new Date(j.created).getTime() || 0)), 0) || null;
+  return { name: 'adzuna', label: 'Adzuna', lastOkAt: adzunaState.lastOkAt || null, lastError: adzunaState.lastError || null,
+    pausedUntil: adzunaState.downUntil && adzunaState.downUntil > Date.now() ? adzunaState.downUntil : null,
+    shape: ADZUNA_VARIANTS[adzunaState.variantIdx].label, newestPosting: newest, usage: adzunaCounts(), limits: ADZUNA_LIMITS };
+}
+app.get('/api/health', (req, res) => {
+  const fs_ = feeds.status();
+  const st = sources.sourcesStatus();
+  const newestAll = Math.max(adzunaHealth().newestPosting || 0, ...fs_.map(f => f.newestPosting || 0)) || null;
+  res.json({
+    now: Date.now(), newestPosting: newestAll,
+    adzuna: adzunaHealth(),
+    muse: { fetchedAt: st.muse.fetchedAt, error: st.muse.error, jobs: st.muse.total },
+    boards: { count: (st.boards || []).length, errors: (st.boards || []).filter(b => b.error).length },
+    feeds: fs_,
+  });
+});
+
+// Tries each Adzuna request shape once with one phrase and reports what came back.
+// Costs up to 4 Adzuna calls. Use it when Adzuna shows errors.
+app.get('/api/diag/adzuna', async (req, res) => {
+  if (!APP_ID || !APP_KEY) return res.json({ error: 'ADZUNA_APP_ID / ADZUNA_APP_KEY not set' });
+  const phrase = String(req.query.q || 'network engineer');
+  const out = [];
+  for (const v of ADZUNA_VARIANTS) {
+    if (!adzunaBudgetLeft(1)) { out.push({ shape: v.label, skipped: 'free-tier limit' }); continue; }
+    try { const d = await adzunaRequest(adzunaUrl(phrase, 'Massachusetts', v)); out.push({ shape: v.label, ok: true, count: (d.results || []).length, newest: (d.results || [])[0] && d.results[0].created }); }
+    catch (e) { out.push({ shape: v.label, ok: false, error: e.message }); }
+  }
+  const firstOk = out.findIndex(r => r.ok);
+  if (firstOk >= 0) { adzunaState.variantIdx = firstOk; adzunaState.variantSince = Date.now(); adzunaState.downUntil = 0; adzunaState.lastError = null; adzunaState.lastOkAt = Date.now(); saveAdzunaState(); Object.keys(laneFailures).forEach(k => delete laneFailures[k]); }
+  res.json({ phrase, results: out, nowUsing: ADZUNA_VARIANTS[adzunaState.variantIdx].label });
+});
+
 // What each extra source returned, which company boards were found, errors.
-app.get('/api/sources/status', (req, res) => res.json({ ...sources.sourcesStatus(), adzuna: { usage: adzunaCounts(), limits: ADZUNA_LIMITS, area: AREA_MODE === 'radius' ? `${ADZUNA_AREA} + ${ADZUNA_RADIUS_KM} km` : 'each lane\'s state', cacheHours: CACHE_TTL_MS / 3600000 } }));
+app.get('/api/sources/status', (req, res) => res.json({ ...sources.sourcesStatus(), feeds: feeds.status(), adzuna: { ...adzunaHealth(), area: ADZUNA_VARIANTS[adzunaState.variantIdx].label, cacheHours: CACHE_TTL_MS / 3600000 } }));
 // Target Companies: all postings from company boards + The Muse, for matching to his 25 targets (free)
 app.get('/api/targets/jobs', async (req, res) => {
   try { res.json(await sources.targetJobs()); } catch (e) { res.status(502).json({ error: e.message }); }

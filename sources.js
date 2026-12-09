@@ -27,7 +27,7 @@ const LANE_RULES = [
   ['mdcs', /((medical device|biomed\w*|bmet|clinical engineer\w*|iomt|htm|healthcare technology)[\s\S]{0,40}(security|cyber\w*))|((security|cyber\w*)[\s\S]{0,40}(medical device|iomt|clinical|healthcare))/i],
   ['bmet', /\b(biomedical|bmet|clinical engineer\w*|htm technician|healthcare technology management|imaging (service|engineer|technician))\b/i],
   ['e911', /\b(911|ng911|e911|psap|emergency communications)\b/i],
-  ['field', /\b(field (service|engineer|technician|support|application)|service engineer|installation (engineer|technician)|on-?site (technician|engineer|support))\b/i],
+  ['field', /\b(field (service|engineer|technician|support|application)|service engineer|customer service engineer|service technician|installation (engineer|technician)|on-?site (technician|engineer|support)|depot technician)\b/i],
   ['cloudsec', /\b(cloud security|azure security|aws security|cloud (infrastructure|platform) security)\b/i],
   ['cyber', /\b(soc analyst|security (analyst|engineer|operations|specialist|administrator)|cyber ?security|vulnerability|incident response|threat (detection|analyst)|information security)\b/i],
   ['healthit', /\b(epic|ehr|emr|pacs|dicom|hl7|clinical (systems|informatics|application analyst)|healthcare it|health it|hospital it|informatics)\b/i],
@@ -47,7 +47,7 @@ function classifyLane(title) {
 // ---------------------------------------------------------------------------
 const NE_RE = /(,\s*(MA|NH|RI|CT|ME|VT)\b)|\b(massachusetts|new hampshire|rhode island|connecticut|maine|vermont|boston|cambridge|worcester|providence|hartford|new haven|manchester,? nh|portland,? me|burlington,? vt|new england|us northeast|north ?east)\b/i;
 const REMOTE_RE = /\b(remote|flexible|anywhere|work from home|wfh)\b/i;
-const NON_US_RE = /\b(india|israel|ireland|united kingdom|uk|london|canada|toronto|germany|france|netherlands|spain|poland|brazil|mexico|philippines|australia|singapore|japan|china|ecuador|argentina|colombia|bengaluru|bangalore|tel aviv|dublin|emea|apac|latam)\b/i;
+const NON_US_RE = /\b(india|israel|ireland|united kingdom|uk|london|canada|toronto|germany|france|netherlands|spain|poland|brazil|mexico|philippines|australia|singapore|japan|china|ecuador|argentina|colombia|bengaluru|bangalore|tel aviv|dublin|emea|apac|latam|europe|asia|africa|south america|oceania)\b/i;
 function locationOk(loc) {
   const l = loc || '';
   if (NE_RE.test(l)) return true;
@@ -227,14 +227,16 @@ const state = {
 };
 
 async function runDiscovery() {
-  if (state.discovery.running) return;
+  // Watchdog: a run that never finished (it was stuck from Nov 7 on) no longer blocks every later run.
+  if (state.discovery.running && Date.now() - (state.discovery.startedAt || 0) < 2 * 60 * 60 * 1000) return;
   state.discovery.running = true;
+  state.discovery.startedAt = Date.now();
   const found = [];
   for (const name of DISCOVER_COMPANIES) {
     if (VERIFIED_BOARDS.some(b => b.company.toLowerCase() === name.toLowerCase())) continue;
     try { found.push(...await discoverCompany(name)); } catch (e) { /* keep going */ }
   }
-  state.discovery = { ranAt: Date.now(), running: false, found };
+  state.discovery = { ranAt: Date.now(), running: false, startedAt: 0, found };
   state.boards.fetchedAt = 0; // pick up new boards on next request
 }
 
@@ -274,9 +276,9 @@ function byLane(jobs) {
   return { lanes, unmatched };
 }
 
-async function getExtraSources(forceRefresh = false) {
+let extraRefresh = null;
+async function refreshExtra(forceRefresh) {
   const now = Date.now();
-  if (!state.discovery.ranAt || now - state.discovery.ranAt > DISCOVERY_TTL_MS) runDiscovery(); // background
   if (forceRefresh || now - state.muse.fetchedAt > SOURCE_TTL_MS) {
     try { state.muse = { fetchedAt: now, jobs: await fetchMuse(), error: null }; }
     catch (e) { state.muse = { ...state.muse, fetchedAt: now, error: e.message }; }
@@ -285,6 +287,17 @@ async function getExtraSources(forceRefresh = false) {
     try { const r = await fetchBoards(activeBoards()); state.boards = { fetchedAt: now, ...r, error: null }; }
     catch (e) { state.boards = { ...state.boards, fetchedAt: now, error: e.message }; }
   }
+}
+// Serves what it has right away and refreshes in the background, so the dashboard
+// never waits a minute on Muse pages or company boards (that made /api/jobs/all time out).
+// Only the very first pull waits, and at most 12 seconds.
+async function getExtraSources(forceRefresh = false) {
+  const now = Date.now();
+  if (!state.discovery.ranAt || now - state.discovery.ranAt > DISCOVERY_TTL_MS) runDiscovery(); // background
+  const stale = forceRefresh || now - state.muse.fetchedAt > SOURCE_TTL_MS || now - state.boards.fetchedAt > SOURCE_TTL_MS;
+  if (stale && !extraRefresh) extraRefresh = refreshExtra(forceRefresh).finally(() => { extraRefresh = null; });
+  const never = !state.muse.fetchedAt && !state.boards.fetchedAt;
+  if (never && extraRefresh) await Promise.race([extraRefresh, new Promise(r => setTimeout(r, 12000))]);
   return byLane([...state.muse.jobs, ...state.boards.jobs]);
 }
 
