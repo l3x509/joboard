@@ -405,6 +405,60 @@ app.post('/api/feeds/refresh', (req, res) => {
   res.json({ started, feeds: feeds.status() });
 });
 
+// ===== Application Prep =====
+// One click on a job card: picks the resume version, suggests 3 bullet tweaks, writes a short
+// cover note and drafts screening answers — from the Apply Kit the dashboard sends.
+// Runs only when clicked, on the cheapest model, through aibudget.js (monthly cap, shared
+// with the Business board). About $0.001–0.003 per job.
+const PREP_SYSTEM = `You help one job seeker apply faster. You get his background, his saved answers, his resume versions and one job posting. Return ONLY a JSON object, no prose, no code fences:
+{"resume": "<exactly one of the resume version names given>",
+ "resumeWhy": "<one sentence>",
+ "bullets": ["<3 resume bullets reworded to match this posting's language>"],
+ "coverNote": "<4–6 sentences, plain and confident, first person, no clichés, no 'I am writing to express'>",
+ "screening": [{"q": "<likely screening question for THIS job>", "a": "<his answer>"}],
+ "keywords": ["<6–10 terms from the posting to make sure appear in his resume/application>"],
+ "gaps": ["<requirements in the posting he may not meet, honestly stated>"],
+ "flags": ["<things to check before applying: pay below his range, heavy travel, clearance, degree required, on-call, contract length…>"]}
+Hard rules:
+- Use ONLY facts in his background and saved answers. Never invent employers, dates, numbers, tools, degrees or certifications.
+- Certifications listed as previously held must stay "previously held" (or omitted). Never present them as current.
+- He has no degree. Never claim one. If the posting requires one, list it under gaps.
+- If a saved answer is blank or says to fill in (salary, work authorization, sponsorship, start date…), write "[fill in]" for that answer. Do not guess it.
+- Bullets must be true restatements of his background in the posting's vocabulary, each under 30 words.
+- 3 to 6 screening items. Use his saved answers verbatim when one fits.`;
+
+function parseJsonLoose(text) {
+  const t = String(text || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  try { return JSON.parse(t); } catch (_) {}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (_) {} }
+  return null;
+}
+const clip = (v, n) => String(v || '').slice(0, n);
+
+app.post('/api/prep', async (req, res) => {
+  const { job = {}, kit = {} } = req.body || {};
+  if (!job.title) return res.status(400).json({ error: 'Missing job' });
+  const resumes = (Array.isArray(kit.resumeNames) ? kit.resumeNames : []).map(r => clip(r, 80)).filter(Boolean).slice(0, 8);
+  const answers = (Array.isArray(kit.answers) ? kit.answers : []).slice(0, 30)
+    .map(x => `Q: ${clip(x.q, 200)}\nA: ${clip(x.a, 600) || '[blank — fill in]'}`).join('\n\n');
+  const ask = [
+    `RESUME VERSIONS: ${resumes.join(' | ') || 'General IT'}`,
+    `SUGGESTED FOR THIS LANE: ${clip(kit.suggestedResume, 80) || 'none'}`,
+    `BACKGROUND:\n${clip(kit.background, 6000)}`,
+    `SAVED ANSWERS:\n${answers || '(none)'}`,
+    `JOB:\nTitle: ${clip(job.title, 200)}\nCompany: ${clip(job.company, 120)}\nLocation: ${clip(job.location, 120)}\nWork type: ${clip(job.workType, 20)}\n\nPosting text:\n${clip(job.fullText || job.text, 12000) || '(only the title is available)'}`,
+    job.questions ? `QUESTIONS ON THE APPLICATION FORM (answer these first, in "screening"):\n${clip(job.questions, 3000)}` : '',
+  ].filter(Boolean).join('\n\n---\n\n');
+  try {
+    const text = await aibudget.ai({ system: PREP_SYSTEM, ask, maxTokens: 1800, searches: 0, purpose: 'job-prep' });
+    const out = parseJsonLoose(text);
+    if (!out) return res.status(502).json({ error: 'Could not read the AI response — try again.', raw: text.slice(0, 500) });
+    if (resumes.length && !resumes.includes(out.resume)) out.resume = clip(kit.suggestedResume, 80) || resumes[0];
+    res.json({ prep: out, budget: aibudget.budgetStatus() });
+  } catch (e) { bizErr(res, e); }
+});
+
 // One-glance health: is each source working, and how old is the newest posting?
 function adzunaHealth() {
   const newest = Object.values(cache).reduce((m, e) => Math.max(m, ...(e.jobs || []).map(j => new Date(j.created).getTime() || 0)), 0) || null;

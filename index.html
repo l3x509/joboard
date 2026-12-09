@@ -396,6 +396,30 @@
   .adv-tab:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
   .adv-body { flex: 1; overflow-y: auto; padding: 16px 20px 32px; padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px)); }
   .adv-sec { margin-bottom: 22px; }
+  .kit-q { display: grid; grid-template-columns: 1fr; gap: 4px; margin-bottom: 12px; }
+  .kit-q label { font-size: 12px; color: var(--text-faint); display: flex; justify-content: space-between; gap: 8px; }
+  .kit-q textarea, .kit-q input, .kit-ta { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; font: inherit; font-size: 13px; line-height: 1.45; resize: vertical; }
+  .kit-q.blank textarea { border-color: var(--amber); }
+  .kit-copy { background: none; border: 1px solid var(--line); color: var(--text-faint); border-radius: 3px; font: inherit; font-size: 11px; padding: 1px 7px; cursor: pointer; }
+  .kit-copy:hover { color: var(--text); }
+  .kit-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 12.5px; }
+  .kit-row select, .kit-row input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; font-size: 12.5px; }
+  .kit-row > span:first-child { width: 170px; color: var(--text-faint); }
+  .prep-btn { background: none; border: 1px solid var(--teal, #3fb6a8); color: var(--teal, #3fb6a8); border-radius: 4px; padding: 4px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+  .prep-btn:hover { background: rgba(63,182,168,.1); }
+  .applied-ask { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 6px 8px; margin-top: 6px; border: 1px dashed var(--amber); border-radius: 4px; }
+  .applied-ask button { font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 4px; cursor: pointer; border: 1px solid var(--line); background: none; color: var(--text); }
+  .applied-ask button.yes { border-color: var(--green); color: var(--green); }
+  .prep-block { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; }
+  .prep-block h4 { margin: 0 0 6px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); font-weight: 400; display: flex; justify-content: space-between; align-items: center; }
+  .prep-block ul { margin: 0; padding-left: 18px; }
+  .prep-block li { margin-bottom: 4px; font-size: 13px; line-height: 1.45; }
+  .prep-text { font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
+  .prep-qa { margin-bottom: 8px; font-size: 13px; }
+  .prep-qa b { display: block; color: var(--text-faint); font-weight: 500; font-size: 12px; }
+  .fill-in { color: var(--amber); font-weight: 600; }
+  .lead-follow { font-size: 11.5px; color: var(--text-faint); margin-top: 3px; }
+  .lead-follow.due { color: var(--amber); }
   .adv-sec h3 { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); font-weight: 400; margin: 0 0 8px; }
   .adv-note { font-size: 12px; color: var(--text-faint); margin: 0 0 10px; line-height: 1.5; }
   .adv-row { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--text-dim); }
@@ -698,6 +722,7 @@
       <button class="tb-btn job-only" id="checkAllBtn">⚡ Check All Boards</button>
       <button class="tb-btn scout" id="openScoutBtn">💬 Ask the Scout</button>
       <button class="tb-btn primary job-only" id="copyPromptBtn">📋 Copy Refresh Request</button>
+      <button class="tb-btn job-only" id="openKitBtn" title="Your saved application answers, resume versions and background — copy into any application">🧰 Apply Kit</button>
       <button class="tb-btn adv-open" id="openAdvBtn" aria-haspopup="dialog" aria-controls="advDrawer" title="Filtered-out jobs, skill gaps, settings, backup">☰ Advanced</button>
       <div class="topbar-clock">
         <div class="live"><span class="live-dot"></span>ACTIVE</div>
@@ -757,6 +782,16 @@
 
 <div class="toast" id="toast"></div>
 
+<div class="adv-backdrop" id="prepBackdrop" hidden>
+  <aside class="adv-drawer" id="prepDrawer" role="dialog" aria-modal="true" aria-labelledby="prepTitle">
+    <div class="adv-head">
+      <div><div class="adv-title" id="prepTitle">Application prep</div><div class="adv-sub" id="prepSub"></div></div>
+      <button class="scout-close-btn" id="prepCloseBtn">✕ Close</button>
+    </div>
+    <div class="adv-body" id="prepBody"></div>
+  </aside>
+</div>
+
 <div class="adv-backdrop" id="advBackdrop" hidden>
   <aside class="adv-drawer" id="advDrawer" role="dialog" aria-modal="true" aria-labelledby="advTitle">
     <div class="adv-head">
@@ -764,6 +799,7 @@
       <button class="scout-close-btn" id="advCloseBtn">✕ Close</button>
     </div>
     <div class="adv-tabs" role="tablist">
+      <button role="tab" class="adv-tab" data-advtab="kit">Apply kit</button>
       <button role="tab" class="adv-tab" data-advtab="filtered">Filtered out</button>
       <button role="tab" class="adv-tab" data-advtab="gaps">Skill gaps</button>
       <button role="tab" class="adv-tab" data-advtab="sources">Sources</button>
@@ -3198,8 +3234,9 @@
         </div>
         ${p.desc ? `<div class="posting-desc">${escapeHtml(cleanDescription(p.desc))}</div>` : ''}
         <div class="posting-actions">
-          ${p.url ? `<a class="posting-apply" target="_blank" href="${escapeAttr(p.url)}">View & Apply ↗</a>` : ''}
-          <button class="track-btn" data-track="${trackPayload}">+ Track</button>
+          ${p.url ? `<a class="posting-apply" target="_blank" href="${escapeAttr(p.url)}" ${isLive && p.id ? `data-apply-id="${escapeAttr(p.id)}" data-apply-lane="${escapeAttr(laneId)}"` : ''}>View & Apply ↗</a>` : ''}
+          ${isLive && p.id ? `<button class="prep-btn" data-prep-id="${escapeAttr(p.id)}" data-prep-lane="${escapeAttr(laneId)}" title="Pick the resume, tailor 3 bullets, write a short cover note and draft screening answers (about $0.002 per click)">✨ Prep</button>` : ''}
+          ${p.id && appliedIds()[p.id] ? `<span class="resume-tag" title="Logged in your tracker">✓ Applied ${escapeHtml(new Date(appliedIds()[p.id]).toLocaleDateString())}</span>` : `<button class="track-btn" data-track="${trackPayload}">+ Track</button>`}
           ${p.id ? `<button class="dismiss-btn" data-dismiss="${escapeAttr(p.id)}">${isDismissed ? '↩ Restore' : '✕ Dismiss'}</button>` : ''}
         </div>
       </div>`;
@@ -3440,6 +3477,7 @@
         <div>${lead.url ? `<a href="${escapeAttr(lead.url)}" target="_blank">${escapeHtml(lead.title || 'Untitled')}</a>` : escapeHtml(lead.title || 'Untitled')}</div>
         <div class="company">${escapeHtml(lead.company || '—')} · ${escapeHtml(laneLabel(lead.lane))}</div>
         ${lead.resumeVersion ? `<div class="resume-tag">📄 ${escapeHtml(lead.resumeVersion)}</div>` : ''}
+        ${lead.status === 'Applied' && lead.followUpAt ? (() => { const due = new Date(lead.followUpAt) <= new Date(); return `<div class="lead-follow ${due ? 'due' : ''}">${due ? '⏰ Follow up now' : 'Follow up'} · ${escapeHtml(new Date(lead.followUpAt).toLocaleDateString())}</div>`; })() : ''}
         <div class="lead-bottom">
           <select class="status-pill status-${lead.status}" data-idx="${i}" data-role="status">
             <option value="New" ${lead.status === 'New' ? 'selected' : ''}>New</option>
@@ -3455,6 +3493,7 @@
     el.querySelectorAll('[data-role="status"]').forEach(sel => sel.addEventListener('change', async e => {
       const idx = parseInt(e.target.getAttribute('data-idx'));
       leads[idx].status = e.target.value;
+      if (e.target.value === 'Applied' && !leads[idx].followUpAt) leads[idx].followUpAt = new Date(Date.now() + (Number(loadKit().followUpDays) || 7) * 86400000).toISOString();
       leads[idx].lastStatusChange = new Date().toISOString();
       // Dated history so Niche Intel can count applications per week and
       // measure response rate, not just the current status.
@@ -3488,6 +3527,221 @@
     showToast(`✓ Exported ${leads.length} leads to CSV`);
   }
   document.getElementById('exportCsvBtn').addEventListener('click', exportLeadsCsv);
+
+  // ===== Apply Kit + Prep + applied logging =====
+  // The kit is saved in this browser (and in Data → backup). Prep sends it with one posting to
+  // /api/prep. Nothing about the kit is stored on the server.
+  const KIT_KEY = 'apply-kit-v1', APPLIED_KEY = 'applied-ids-v1';
+  const KIT_DEFAULT = {
+    name: 'Dulex Cherenfant', email: '', phone: '', city: 'Randolph, MA', linkedin: 'linkedin.com/in/dulexc/',
+    resumeNames: ['Field Service / Medical Device', 'NOC / Network Operations', 'Desktop / End-User Support', 'Security / Medical Device Cybersecurity', 'General IT'],
+    laneResume: { field: 'Field Service / Medical Device', bmet: 'Field Service / Medical Device', ophth: 'Field Service / Medical Device', clinapp: 'Field Service / Medical Device',
+      noc: 'NOC / Network Operations', e911: 'NOC / Network Operations', netqeng: 'NOC / Network Operations',
+      desktop: 'Desktop / End-User Support', healthit: 'Desktop / End-User Support',
+      cyber: 'Security / Medical Device Cybersecurity', mdcs: 'Security / Medical Device Cybersecurity', cloudsec: 'Security / Medical Device Cybersecurity', ngo: 'General IT' },
+    followUpDays: 7,
+    answers: [
+      { q: 'Are you legally authorized to work in the United States?', a: '' },
+      { q: 'Will you now or in the future require visa sponsorship?', a: '' },
+      { q: 'Desired salary / pay range', a: '' },
+      { q: 'Earliest start date', a: '' },
+      { q: 'Why are you looking for a new role?', a: 'My current contract with Carl Zeiss Meditec, through Resourceful Inc., is wrapping up. I\'m looking for a long-term role where I can keep doing hands-on technical work on networked systems and devices.' },
+      { q: 'Are you willing to travel?', a: 'Yes. I currently cover a six-state New England territory (MA, CT, VT, NH, RI, ME).' },
+      { q: 'Do you have a valid driver\'s license and reliable transportation?', a: 'Yes.' },
+      { q: 'Are you willing to relocate?', a: 'I\'m based in Randolph, MA and already travel across New England, so I\'m not planning to relocate.' },
+      { q: 'Are you available for shifts, weekends or on-call?', a: 'Yes. I spent 8 years supporting a 24x7 NG911 network operations center.' },
+      { q: 'Highest level of education', a: 'Two years of college coursework plus an in-person IT training program (over one year). No degree conferred.' },
+      { q: 'Certifications', a: 'Previously held: CompTIA Security+, Network+, A+, Cisco CCNA, Microsoft Azure Fundamentals, Microsoft AZ-500. Currently studying for CompTIA CySA+.' },
+      { q: 'Languages', a: 'English (fluent), French (fluent), Haitian Creole; basic Spanish.' },
+      { q: 'Years of IT experience', a: '15+ years across NOC operations, desktop and end-user support, security monitoring, and field service on medical devices.' },
+      { q: 'Tell us about yourself (short)', a: 'I\'m an IT professional with 15+ years across network operations, end-user support, security monitoring and field service. I spent 8 years as a NOC engineer supporting Massachusetts\'s NG911 and VoIP infrastructure, worked as a security analyst with Microsoft Sentinel, CrowdStrike Falcon and Qualys, and now upgrade FDA-regulated Zeiss CIRRUS OCT and HFA devices across New England.' },
+    ],
+    background: `Field Service Engineer, Resourceful Inc. on assignment with Carl Zeiss Meditec (2026–present): Windows 10→11 upgrades on FDA-regulated ZEISS CIRRUS OCT and HFA visual field analyzers across a six-state New England territory, following manufacturer change control; pre-upgrade backup to network storage or external disk, post-upgrade restore and verification; verify network segmentation and DICOM/PACS data transfer; schedule around clinic hours; photo-verified audit trail per device.
+NOC Engineer, Comtech (May 2017–Sep 2025): 8 years supporting Massachusetts's NG911 and VoIP infrastructure statewide, 24x7, 99%+ SLA compliance; diagnosed and resolved NOC-level incidents, dispatched field technicians, mentored junior NOC staff; SolarWinds monitoring; Cisco router/switch troubleshooting; analyzed 911 VoIP call data across multiple states; managed Azure servers/VMs including cost optimization.
+Security Analyst, BCS365 (2023–2024): threat monitoring and vulnerability management with Microsoft Sentinel, CrowdStrike Falcon and Qualys; monitored operational dashboards; incident investigation and documentation for audit/compliance; Azure VM management.
+TechOps Engineer, VMware (Feb 2015–May 2017): maintained R&D lab environments; mounted and configured Cisco and Extreme OS switches/routers, Fortinet firewalls, Trend Micro appliances; Linux setup in R&D.
+Senior Technical Support Specialist, Bed Bath & Beyond (Jul 2013–Feb 2015). Help Desk Analyst, Rue La La (Oct 2011–Feb 2013). Desktop Support Specialist, Harvard School of Public Health (Feb–Jun 2012). Desktop Support, US Department of Transportation (May–Oct 2011).
+Skills: Active Directory account lifecycle and MFA; Windows 95–11, Windows Server, Microsoft 365; WDS/MDT imaging; PowerShell; Cisco CUCM VoIP provisioning; RHEL, CentOS, Ubuntu; VMware ESXi/vSphere; Azure, AWS, Google Cloud; Fortinet, Trend Micro; ServiceNow, Remedy, Autotask; racking/cabling, firmware upgrades, datacenter power/environmental monitoring.
+Education: two years of college coursework plus an in-person IT training program (over one year); no degree.
+Certifications (previously held, not current): CompTIA Security+, Network+, A+, Cisco CCNA, Azure Fundamentals, AZ-500. Studying for CySA+.
+Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Randolph, MA.`,
+  };
+  function loadKit() {
+    const k = loadJSON(KIT_KEY, null);
+    if (!k) return JSON.parse(JSON.stringify(KIT_DEFAULT));
+    return { ...JSON.parse(JSON.stringify(KIT_DEFAULT)), ...k, laneResume: { ...KIT_DEFAULT.laneResume, ...(k.laneResume || {}) } };
+  }
+  function saveKit(k) { saveJSON(KIT_KEY, k); syncResumeSelect(); }
+  function resumeForLane(laneId) { const k = loadKit(); return k.laneResume[laneId] || k.resumeNames[k.resumeNames.length - 1] || ''; }
+  function appliedIds() { return loadJSON(APPLIED_KEY, {}); }
+  function copyToClipboard(text, label) {
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => showToast(`✓ Copied${label ? ' ' + label : ''}`))
+      .catch(() => { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); showToast('✓ Copied'); } catch (e) {} t.remove(); });
+  }
+  // Keep the tracker's "Resume version sent…" list in step with the kit.
+  function syncResumeSelect() {
+    const sel = document.getElementById('inResume'); if (!sel) return;
+    const have = new Set([...sel.options].map(o => o.value));
+    loadKit().resumeNames.forEach(n => { if (n && !have.has(n)) { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); } });
+  }
+  function findLiveJob(id, laneId) {
+    const pools = laneId && liveData[laneId] ? [laneId, ...Object.keys(liveData)] : Object.keys(liveData);
+    for (const k of pools) { const j = ((liveData[k] || {}).jobs || []).find(x => String(x.id) === String(id)); if (j) return { raw: j, laneId: k }; }
+    return null;
+  }
+  function logApplied(raw, laneId, resume) {
+    const now = new Date();
+    const k = loadKit();
+    const follow = new Date(now.getTime() + (Number(k.followUpDays) || 7) * 86400000);
+    const existing = leads.findIndex(l => (raw.url && l.url === raw.url) || (l.title === raw.title && (l.company || '').startsWith(raw.company || '~')));
+    const lead = { title: raw.title, company: `${raw.company || ''}${raw.location ? ' — ' + raw.location : ''}`, url: raw.url, lane: laneId,
+      resumeVersion: resume || resumeForLane(laneId), status: 'Applied', dateAdded: now.toISOString(), lastStatusChange: now.toISOString(), appliedAt: now.toISOString(), followUpAt: follow.toISOString(), jobId: raw.id };
+    if (existing >= 0) leads[existing] = { ...leads[existing], ...lead, dateAdded: leads[existing].dateAdded || lead.dateAdded };
+    else leads.unshift(lead);
+    persistLeads(); renderLeads(existing >= 0 ? existing : 0);
+    const a = appliedIds(); a[raw.id] = now.toISOString(); saveJSON(APPLIED_KEY, a);
+    showToast(`Logged as applied · follow up ${follow.toLocaleDateString()}`);
+  }
+
+  // "View & Apply" opens the posting, then asks on the card whether you applied.
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[data-apply-id]');
+    if (!a) return;
+    const card = a.closest('.posting-card'); if (!card || card.querySelector('.applied-ask') || appliedIds()[a.getAttribute('data-apply-id')]) return;
+    const id = a.getAttribute('data-apply-id'), lane = a.getAttribute('data-apply-lane');
+    const k = loadKit(), suggested = resumeForLane(lane);
+    const ask = document.createElement('div');
+    ask.className = 'applied-ask';
+    ask.innerHTML = `<span>Applied?</span>
+      <select data-ask-resume>${k.resumeNames.map(n => `<option ${n === suggested ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select>
+      <button class="yes" data-ask-yes>Yes, log it</button><button data-ask-no>Not yet</button>`;
+    card.appendChild(ask);
+    ask.querySelector('[data-ask-no]').addEventListener('click', () => ask.remove());
+    ask.querySelector('[data-ask-yes]').addEventListener('click', () => {
+      const f = findLiveJob(id, lane); if (!f) { showToast('Could not find that posting — add it in the tracker'); return; }
+      logApplied(f.raw, f.laneId === '__all__' ? lane : lane || f.laneId, ask.querySelector('[data-ask-resume]').value);
+      ask.remove(); renderMain();
+    });
+  });
+
+  // ✨ Prep
+  let prepState = null;
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-prep-id]');
+    if (b) openPrep(b.getAttribute('data-prep-id'), b.getAttribute('data-prep-lane'));
+  });
+  document.getElementById('prepCloseBtn').addEventListener('click', () => { document.getElementById('prepBackdrop').hidden = true; });
+  document.getElementById('prepBackdrop').addEventListener('click', e => { if (e.target.id === 'prepBackdrop') e.currentTarget.hidden = true; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('prepBackdrop').hidden = true; });
+
+  function openPrep(id, laneId) {
+    const f = findLiveJob(id, laneId);
+    if (!f) { showToast('Could not find that posting'); return; }
+    const lane = laneId && laneId !== '__all__' ? laneId : f.laneId;
+    prepState = { raw: f.raw, laneId: lane, pasted: '', questions: '', result: null, loading: false, error: null };
+    document.getElementById('prepSub').textContent = `${f.raw.title} · ${f.raw.company || ''}`;
+    document.getElementById('prepBackdrop').hidden = false;
+    renderPrep();
+    const k = loadKit();
+    if (!k.answers.some(x => (x.a || '').trim())) { renderPrep(); return; }
+    runPrep();
+  }
+  async function runPrep() {
+    const st = prepState; if (!st) return;
+    st.loading = true; st.error = null; renderPrep();
+    const k = loadKit();
+    const job = { title: st.raw.title, company: st.raw.company, location: st.raw.location, workType: st.raw.workType,
+      fullText: st.pasted || st.raw.text || st.raw.description || '', questions: st.questions };
+    try {
+      const r = await fetch('/api/prep', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job, kit: { resumeNames: k.resumeNames, suggestedResume: resumeForLane(st.laneId), answers: k.answers, background: k.background } }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Prep failed');
+      st.result = d.prep; st.budget = d.budget;
+    } catch (err) { st.error = err.message; }
+    st.loading = false; renderPrep();
+  }
+  function fillIns(t) { return escapeHtml(t || '').replace(/\[fill in\]/gi, '<span class="fill-in">[fill in]</span>'); }
+  function renderPrep() {
+    const st = prepState, body = document.getElementById('prepBody'); if (!st) return;
+    const r = st.result;
+    const short = (st.raw.text || '').length < 700;
+    const copyBtn = (text, label) => `<button class="kit-copy" data-copy="${escapeAttr(text)}" data-copy-label="${escapeAttr(label)}">Copy</button>`;
+    body.innerHTML = `
+      ${st.loading ? '<div class="prep-block"><div class="prep-text">Reading the posting and your kit…</div></div>' : ''}
+      ${st.error ? `<div class="prep-block" style="border-color:var(--red)"><div class="prep-text">${escapeHtml(st.error)}</div></div>` : ''}
+      ${r ? `
+        <div class="prep-block"><h4>Resume to send</h4><div class="prep-text"><b>${escapeHtml(r.resume || '')}</b>${r.resumeWhy ? ` — ${escapeHtml(r.resumeWhy)}` : ''}</div></div>
+        ${(r.flags || []).length ? `<div class="prep-block" style="border-color:var(--amber)"><h4>Check before applying</h4><ul>${r.flags.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : ''}
+        <div class="prep-block"><h4>Tailored bullets ${copyBtn((r.bullets || []).map(b => '• ' + b).join('\n'), 'bullets')}</h4><ul>${(r.bullets || []).map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul></div>
+        <div class="prep-block"><h4>Cover note ${copyBtn(r.coverNote || '', 'cover note')}</h4><div class="prep-text">${fillIns(r.coverNote)}</div></div>
+        <div class="prep-block"><h4>Screening answers</h4>${(r.screening || []).map(x => `<div class="prep-qa"><b>${escapeHtml(x.q)}</b>${fillIns(x.a)} ${copyBtn(x.a || '', 'answer')}</div>`).join('')}</div>
+        ${(r.keywords || []).length ? `<div class="prep-block"><h4>Keywords to include ${copyBtn(r.keywords.join(', '), 'keywords')}</h4><div class="prep-text">${r.keywords.map(escapeHtml).join(' · ')}</div></div>` : ''}
+        ${(r.gaps || []).length ? `<div class="prep-block"><h4>Possible gaps</h4><ul>${r.gaps.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : ''}
+        <div class="kit-row"><button class="add-btn" id="prepLogBtn">✓ I applied with “${escapeHtml(r.resume || resumeForLane(st.laneId))}” — log it</button>
+          ${st.raw.url ? `<a class="posting-apply" target="_blank" href="${escapeAttr(st.raw.url)}">Open posting ↗</a>` : ''}</div>` : ''}
+      ${!loadKit().answers.some(x => (x.a || '').trim()) ? '<div class="prep-block" style="border-color:var(--amber)"><div class="prep-text">Fill in your Apply Kit first (🧰 Apply Kit in the top bar), so Prep can use your answers.</div></div>' : ''}
+      <div class="prep-block"><h4>Better results</h4>
+        <div class="prep-text" style="margin-bottom:6px">${short ? '<b>Only a short snippet of this posting came through.</b> ' : ''}Paste the full posting and any questions from the application form, then run again.</div>
+        <textarea class="kit-ta" id="prepPaste" rows="5" placeholder="Paste the full job posting here (optional)">${escapeHtml(st.pasted)}</textarea>
+        <textarea class="kit-ta" id="prepQs" rows="3" style="margin-top:6px" placeholder="Paste the application's screening questions here (optional)">${escapeHtml(st.questions)}</textarea>
+        <div class="kit-row" style="margin-top:8px"><button class="prep-btn" id="prepRunBtn" ${st.loading ? 'disabled' : ''}>${r ? '↻ Run again' : '✨ Run Prep'}</button>
+          <span style="color:var(--text-faint);font-size:11.5px">${st.budget ? `AI spend this month: $${Number(st.budget.spent || 0).toFixed(3)} of $${Number(st.budget.budget || 0).toFixed(2)}` : 'About $0.002 per run'} · uses only facts from your kit</span></div>
+      </div>`;
+    body.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copyToClipboard(b.getAttribute('data-copy'), b.getAttribute('data-copy-label'))));
+    const run = body.querySelector('#prepRunBtn');
+    if (run) run.addEventListener('click', () => { st.pasted = body.querySelector('#prepPaste').value.trim(); st.questions = body.querySelector('#prepQs').value.trim(); runPrep(); });
+    const log = body.querySelector('#prepLogBtn');
+    if (log) log.addEventListener('click', () => { logApplied(st.raw, st.laneId, r.resume); document.getElementById('prepBackdrop').hidden = true; renderMain(); });
+  }
+
+  // Apply Kit tab (Advanced drawer)
+  function renderKit(body) {
+    const k = loadKit();
+    const blank = k.answers.filter(x => !(x.a || '').trim()).length;
+    body.innerHTML = `
+      <div class="adv-sec"><h3>Apply kit <span class="isec-sub">saved in this browser · Copy buttons for any application form · Prep uses this</span></h3>
+        ${blank ? `<p class="adv-note" style="color:var(--amber)">${blank} answer${blank > 1 ? 's' : ''} still blank (outlined). Prep writes [fill in] for those instead of guessing.</p>` : ''}
+        ${[['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['city', 'City'], ['linkedin', 'LinkedIn']].map(([f, l]) => `
+          <div class="kit-row"><span>${l}</span><input data-kit-field="${f}" value="${escapeAttr(k[f] || '')}" style="flex:1"> <button class="kit-copy" data-copy-field="${f}">Copy</button></div>`).join('')}
+      </div>
+      <div class="adv-sec"><h3>Saved answers</h3>
+        ${k.answers.map((x, i) => `
+          <div class="kit-q ${(x.a || '').trim() ? '' : 'blank'}">
+            <label><input data-kit-q="${i}" value="${escapeAttr(x.q)}" style="border:none;background:none;color:var(--text-faint);padding:0;font-size:12px;flex:1"><span><button class="kit-copy" data-copy-a="${i}">Copy</button> <button class="kit-copy" data-del-a="${i}" title="Remove this question">✕</button></span></label>
+            <textarea data-kit-a="${i}" rows="${Math.min(5, Math.max(1, Math.ceil((x.a || '').length / 90)))}" placeholder="Your answer">${escapeHtml(x.a || '')}</textarea>
+          </div>`).join('')}
+        <button class="curated-collapse-btn" id="kitAddQ">+ Add a question</button>
+      </div>
+      <div class="adv-sec"><h3>Resume versions <span class="isec-sub">one per line · the name you save the file under</span></h3>
+        <textarea class="kit-ta" id="kitResumes" rows="5">${escapeHtml(k.resumeNames.join('\n'))}</textarea>
+        <h3 style="margin-top:14px">Which resume each lane uses</h3>
+        ${orderedLanes().map(l => `<div class="kit-row"><span>${escapeHtml(laneLabel(l.id))}</span><select data-kit-lane="${l.id}">${k.resumeNames.map(n => `<option ${n === (k.laneResume[l.id] || '') ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select></div>`).join('')}
+        <div class="kit-row" style="margin-top:8px"><span>Follow up after</span><select id="kitFollow">${[5, 7, 10, 14].map(d => `<option value="${d}" ${Number(k.followUpDays) === d ? 'selected' : ''}>${d} days</option>`).join('')}</select></div>
+      </div>
+      <div class="adv-sec"><h3>Background <span class="isec-sub">what Prep is allowed to use — keep it true and current</span></h3>
+        <textarea class="kit-ta" id="kitBackground" rows="14">${escapeHtml(k.background)}</textarea>
+        <div class="adv-btns" style="margin-top:8px"><button class="curated-collapse-btn" data-copy-field="background">Copy background</button> <button class="curated-collapse-btn" id="kitReset">Reset kit to defaults</button></div>
+      </div>`;
+    const save = () => saveKit(k);
+    body.querySelectorAll('[data-kit-field]').forEach(el => el.addEventListener('change', () => { k[el.getAttribute('data-kit-field')] = el.value.trim(); save(); }));
+    body.querySelectorAll('[data-kit-q]').forEach(el => el.addEventListener('change', () => { k.answers[+el.getAttribute('data-kit-q')].q = el.value.trim(); save(); }));
+    body.querySelectorAll('[data-kit-a]').forEach(el => el.addEventListener('change', () => { k.answers[+el.getAttribute('data-kit-a')].a = el.value.trim(); save(); el.closest('.kit-q').classList.toggle('blank', !el.value.trim()); }));
+    body.querySelectorAll('[data-copy-a]').forEach(b => b.addEventListener('click', () => copyToClipboard(body.querySelector(`[data-kit-a="${b.getAttribute('data-copy-a')}"]`).value, 'answer')));
+    body.querySelectorAll('[data-copy-field]').forEach(b => b.addEventListener('click', () => { const f = b.getAttribute('data-copy-field'); copyToClipboard(f === 'background' ? body.querySelector('#kitBackground').value : (body.querySelector(`[data-kit-field="${f}"]`) || {}).value || '', f); }));
+    body.querySelectorAll('[data-del-a]').forEach(b => b.addEventListener('click', () => { k.answers.splice(+b.getAttribute('data-del-a'), 1); save(); renderKit(body); }));
+    body.querySelector('#kitAddQ').addEventListener('click', () => { k.answers.push({ q: 'New question', a: '' }); save(); renderKit(body); });
+    body.querySelector('#kitResumes').addEventListener('change', e => { k.resumeNames = e.target.value.split('\n').map(x => x.trim()).filter(Boolean); save(); renderKit(body); });
+    body.querySelectorAll('[data-kit-lane]').forEach(el => el.addEventListener('change', () => { k.laneResume[el.getAttribute('data-kit-lane')] = el.value; save(); }));
+    body.querySelector('#kitFollow').addEventListener('change', e => { k.followUpDays = +e.target.value; save(); });
+    body.querySelector('#kitBackground').addEventListener('change', e => { k.background = e.target.value; save(); });
+    body.querySelector('#kitReset').addEventListener('click', () => { if (confirmReset()) { localStorage.removeItem(KIT_KEY); renderKit(body); showToast('Kit reset to defaults'); } });
+  }
+  // Two-click reset without a browser dialog (dialogs block the page).
+  let kitResetArmed = 0;
+  function confirmReset() { if (Date.now() - kitResetArmed < 4000) return true; kitResetArmed = Date.now(); showToast('Click "Reset kit" again within 4 seconds to confirm'); return false; }
+  document.getElementById('openKitBtn').addEventListener('click', () => openAdv('kit'));
+  setTimeout(syncResumeSelect, 0);
 
   function prefillLead(title, company, url, laneId) {
     document.getElementById('inTitle').value = title || '';
@@ -3937,6 +4191,7 @@
     document.querySelectorAll('.adv-tab').forEach(t => t.setAttribute('aria-selected', t.getAttribute('data-advtab') === advTab ? 'true' : 'false'));
     const body = document.getElementById('advBody');
     if (advTab === 'sources') { renderAdvSources(body); return; }
+    if (advTab === 'kit') { renderKit(body); return; }
     body.innerHTML = advTab === 'filtered' ? advFilteredHtml() : advTab === 'gaps' ? advGapsHtml() : advTab === 'settings' ? advSettingsHtml() : advDataHtml();
     wireAdv(body);
   }
