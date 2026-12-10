@@ -451,6 +451,7 @@
   .wt-badge.remote { color: var(--green); border-color: var(--green); }
   .wt-badge.hybrid { color: var(--amber); border-color: var(--amber); }
   .wt-badge.field { color: #6fa8ff; border-color: #6fa8ff; }
+  .wt-badge.conflict { color: var(--red); border-color: var(--red); }
   .senior-badge {
     font-family: var(--mono); font-size: 8.5px; letter-spacing: .06em;
     color: var(--red); border: 1px solid var(--red); border-radius: 3px;
@@ -1350,7 +1351,7 @@
   function todayQueue() {
     const applied = appliedIds();
     return intelJobs(pooledLanes())
-      .filter(j => !applied[j.id] && !dismissedIds[j.id] && passesWhere(j) && j.fit.score >= 15 && (ageDays(j) === null || ageDays(j) <= 45))
+      .filter(j => !applied[j.id] && !dismissedIds[j.id] && !j.locationConflict && passesWhere(j) && j.fit.score >= 15 && (ageDays(j) === null || ageDays(j) <= 45))
       .map(j => ({ j, r: rankJob(j) }))
       .sort((a, b) => b.r.score - a.r.score || (new Date(b.j.created || 0) - new Date(a.j.created || 0)));
   }
@@ -2728,6 +2729,7 @@
   }
   const WT_LABEL = { remote: 'REMOTE', hybrid: 'HYBRID', onsite: 'ON-SITE', field: 'FIELD · TRAVEL' };
   function workTypeBadge(p) {
+    if (p.locationConflict) return `<span class="wt-badge conflict" title="${escapeAttr(`Listed as ${p.listedLocation || p.location || 'New England'}, but the posting says ${p.locationConflict}. Probably not a New England job.`)}">⚠ POSTING SAYS ${escapeHtml(p.locationConflict.toUpperCase())}</span>`;
     const wt = p.workType || 'onsite';
     const mi = wt === 'remote' ? null : p.miles;
     const tip = wt === 'field' ? 'Field role: home-based or travels a territory to customer sites'
@@ -2751,6 +2753,8 @@
       salaryPredicted: !!j.salaryPredicted,
       created: j.created,
       workType: j.workType || 'onsite',
+      locationConflict: j.locationConflict || null, // listed in New England, but the posting names another place
+      listedLocation: j.location || '',
       miles: (j.workType === 'remote') ? null : milesFromHome(j.lat, j.lon),
       laneId,
       laneTitle: lane ? lane.title.split(' / ')[0].split(' (')[0] : laneId,
@@ -2778,6 +2782,7 @@
       const ok = filters.workType === 'commute' ? wt !== 'remote' : wt === filters.workType;
       if (!ok) return false;
     }
+    if (job.locationConflict && (filters.maxMiles > 0 || filters.workType !== 'any')) return false; // really somewhere else
     if (filters.maxMiles > 0 && job.workType !== 'remote') {
       if (job.miles === null || job.miles === undefined) { if (!filters.includeNoDistance) return false; }
       else if (job.miles > filters.maxMiles) return false;
@@ -4187,7 +4192,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     if (stripView === 'top') {
       const anyFetched = Object.keys(liveData).length > 0;
       const ranked = intelJobs(pooledLanes())
-        .filter(j => j.fit.score >= boardSettings.stripMin && passesWhere(j))
+        .filter(j => j.fit.score >= boardSettings.stripMin && !j.locationConflict && passesWhere(j))
         .map(j => { j.rank = rankJob(j); return j; })
         .sort((x, y) => (y.rank.score - x.rank.score) || (new Date(y.created || 0) - new Date(x.created || 0)))
         .slice(0, boardSettings.stripN);

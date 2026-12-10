@@ -58,6 +58,30 @@ function workType(j) {
 }
 
 // ---------------------------------------------------------------------------
+// Location conflicts
+// ---------------------------------------------------------------------------
+// Aggregators sometimes place a job by a word in its title: "Field Service Engineer - Boston"
+// was listed in Boston while the posting says "Raleigh, North Carolina area". If the title or
+// text names a place outside New England and names no New England place, the listed location
+// is not trusted: the job gets locationConflict, no coordinates, and stays out of Today/Top Fit.
+const OTHER_STATE_NAMES = 'alabama|alaska|arizona|arkansas|california|colorado|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maryland|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|south carolina|south dakota|tennessee|texas|utah|virginia|west virginia|wisconsin|wyoming|puerto rico';
+const OTHER_CITIES = 'raleigh|raliegh|durham|charlotte|greensboro|austin|dallas|houston|san antonio|fort worth|sacramento|san jose|san francisco|los angeles|san diego|seattle|denver|phoenix|atlanta|chicago|detroit|minneapolis|nashville|orlando|tampa|miami|philadelphia|pittsburgh|baltimore|columbus|cleveland|cincinnati|indianapolis|kansas city|st\\.? louis|salt lake city|las vegas|albuquerque|richmond|norfolk|jacksonville|louisville|memphis|milwaukee|omaha|tulsa|oklahoma city|boise|silicon valley|bay area|research triangle';
+const PLACE_OUT_RE = new RegExp(`\\b(${OTHER_STATE_NAMES}|${OTHER_CITIES})\\b`, 'i');
+// "Austin, TX" style. Codes are case-sensitive so words like "in, OR" don't count.
+const CODE_OUT_RE = /\b[A-Z][a-zA-Z.]+(?: [A-Z][a-zA-Z.]+)*,\s*(AL|AK|AZ|AR|CA|CO|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|MD|MI|MN|MS|MO|MT|NE|NV|NJ|NM|NY|NC|ND|OH|OK|OR|PA|SC|SD|TN|TX|UT|VA|WA|WV|WI|WY)\b/;
+const LOCATED_IN_CODE_RE = /\b(located|based|onsite|on-site|work(?:ing)?) in (AL|AK|AZ|AR|CA|CO|FL|GA|IL|IN|KS|KY|LA|MD|MI|MN|MO|NC|NJ|NV|NY|OH|OK|OR|PA|SC|TN|TX|UT|VA|WA|WI)\b/;
+const NE_TEXT_RE = /\b(massachusetts|rhode island|new hampshire|connecticut|maine|vermont|new england|boston|cambridge|quincy|worcester|springfield|lowell|providence|warwick|hartford|new haven|stamford|nashua|manchester, nh|portland, me|burlington, vt|cape cod)\b|,\s*(MA|RI|NH|CT|ME|VT)\b/i;
+
+function locationConflict(j) {
+  const text = `${j.title || ''} ${String(j.text || j.description || '').slice(0, 1500)}`;
+  if (NE_TEXT_RE.test(text.replace(j.title || '', ''))) return null; // the text itself names a New England place
+  const m = text.match(PLACE_OUT_RE) || text.match(CODE_OUT_RE) || text.match(LOCATED_IN_CODE_RE);
+  if (!m) return null;
+  const place = m[0].replace(/^(located|based|onsite|on-site|working|work) in /i, '');
+  return place.replace(/\braliegh\b/i, 'Raleigh').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+// ---------------------------------------------------------------------------
 // Coordinates
 // ---------------------------------------------------------------------------
 const STATE = { massachusetts: 'MA', 'rhode island': 'RI', 'new hampshire': 'NH', connecticut: 'CT', maine: 'ME', vermont: 'VT' };
@@ -119,6 +143,8 @@ function coords(j) {
 function enrich(jobs) {
   for (const j of jobs || []) {
     j.workType = workType(j);
+    const conflict = j.workType === 'remote' ? null : locationConflict(j);
+    if (conflict) { j.locationConflict = conflict; delete j.lat; delete j.lon; continue; } // don't trust the listed place
     const c = j.workType === 'remote' ? null : coords(j);
     if (c) { j.lat = c.lat; j.lon = c.lon; }
   }
@@ -134,4 +160,4 @@ function home() {
 }
 function status() { return { home: home(), cachedPlaces: Object.keys(cache.places).length, queued: queue.length, callsToday: cache.calls.length, dailyCap: DAILY_CAP }; }
 
-module.exports = { enrich, enrichLanes, workType, placeKey, home, status };
+module.exports = { enrich, enrichLanes, workType, placeKey, locationConflict, home, status };
