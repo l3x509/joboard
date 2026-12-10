@@ -1163,13 +1163,14 @@
   // data; nothing here is a made-up market statistic.
   const INTEL_ID = '__intel__';
   const TODAY_ID = '__today__';
+  const OUT_ID = '__outarea__';
   const CONTRACT_END_DEFAULT = '2027-03-30'; // Zeiss contract end (change in ☰ Advanced → Settings)
   const TARGET_PAY_DEFAULT = 80000;           // pay target for ranking and "below target" tags
   const TARGETS_TOUCHED_KEY = 'targets-touched-v1';
   const INTEL_PREFS_KEY = 'intel-prefs-v1';
   // Board-wide settings managed from ☰ Advanced → Settings
   const BOARD_SETTINGS_KEY = 'board-settings-v1';
-  const BOARD_DEFAULTS = { stripMin: 22, stripN: 12, staleDays: 10, hideDegree: false, hideClearance: false, landing: '__today__', targetPay: 80000 };
+  const BOARD_DEFAULTS = { stripMin: 22, stripN: 12, staleDays: 10, hideDegree: false, hideClearance: false, landing: '__today__', targetPay: 80000, areaStates: 'MA', fieldArea: 'NE' };
   let boardSettings = { ...BOARD_DEFAULTS, ...((() => { try { return JSON.parse(localStorage.getItem(BOARD_SETTINGS_KEY) || '{}'); } catch (e) { return {}; } })()) };
   function saveBoardSettings() { try { localStorage.setItem(BOARD_SETTINGS_KEY, JSON.stringify(boardSettings)); } catch (e) {} }
   // One time: open on the new Today view even if an older landing choice was saved.
@@ -1326,6 +1327,42 @@
     const cls = score >= 50 ? 'strong' : score >= 35 ? 'good' : 'fair';
     return { score, cls, label: cls === 'strong' ? 'Strong match' : cls === 'good' ? 'Good match' : 'Fair match', parts, fit };
   }
+  // ===== My area =====
+  // On-site and hybrid jobs count only in your states (default Massachusetts). Field/travel roles
+  // count anywhere in New England, since they cover a territory. Remote always counts.
+  // Everything else goes to "Out of area" in the left rail — kept, just not in your way.
+  const NE_STATES = ['MA', 'RI', 'NH', 'CT', 'VT', 'ME'];
+  const STATE_LABEL = { MA: 'Massachusetts', RI: 'Rhode Island', NH: 'New Hampshire', CT: 'Connecticut', VT: 'Vermont', ME: 'Maine' };
+  function areaStates() { const v = boardSettings.areaStates || 'MA'; return v === 'NE' ? NE_STATES : v.split(','); }
+  function areaCheck(j) {
+    const wt = j.workType || 'onsite';
+    if (wt === 'remote') return { in: true };
+    if (j.locationConflict) return { in: false, reason: `Posting says ${j.locationConflict}` };
+    const st = j.state;
+    if (st) {
+      const ok = wt === 'field' && boardSettings.fieldArea !== 'same' ? NE_STATES.includes(st) : areaStates().includes(st);
+      return ok ? { in: true } : { in: false, reason: `${STATE_LABEL[st] || st}${j.miles != null ? ` · ${j.miles} mi` : ''}` };
+    }
+    if (j.miles != null && j.miles > 60) return { in: false, reason: `About ${j.miles} mi away` };
+    return { in: true }; // state not known yet: keep it rather than hide a real local job
+  }
+  function inArea(j) { return areaCheck(j).in; }
+  function areaLabel() {
+    const st = areaStates();
+    const on = st.length === 6 ? 'New England' : st.map(x => STATE_LABEL[x] || x).join(', ');
+    return `on-site in ${on}${boardSettings.fieldArea !== 'same' && st.length < 6 ? ', field roles anywhere in New England' : ''}, plus remote`;
+  }
+  function outOfAreaJobs() {
+    const byKey = new Map();
+    LANES.forEach(l => ((liveData[l.id] || {}).jobs || []).forEach(raw => {
+      const j = normalizeJob(raw, l.id);
+      if (inArea(j) || dismissedIds[j.id] || (filters.hideIrrelevant && isIrrelevantRole(j.title))) return;
+      const k = dedupeKey(j); if (byKey.has(k)) return;
+      j.fit = scoreFit(j); j.area = areaCheck(j); byKey.set(k, j);
+    }));
+    return [...byKey.values()].sort((a, b) => b.fit.score - a.fit.score);
+  }
+
   function contractEnd() { const p = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' }); return p.endDate || CONTRACT_END_DEFAULT; }
   function daysToContractEnd() { return Math.ceil((new Date(contractEnd() + 'T23:59:59') - new Date()) / 86400000); }
   function appliedDatesFromLeads() {
@@ -1351,9 +1388,33 @@
   function todayQueue() {
     const applied = appliedIds();
     return intelJobs(pooledLanes())
-      .filter(j => !applied[j.id] && !dismissedIds[j.id] && !j.locationConflict && passesWhere(j) && j.fit.score >= 15 && (ageDays(j) === null || ageDays(j) <= 45))
+      .filter(j => !applied[j.id] && !dismissedIds[j.id] && inArea(j) && passesWhere(j) && j.fit.score >= 15 && (ageDays(j) === null || ageDays(j) <= 45))
       .map(j => ({ j, r: rankJob(j) }))
       .sort((a, b) => b.r.score - a.r.score || (new Date(b.j.created || 0) - new Date(a.j.created || 0)));
+  }
+
+  function renderOutOfArea(el) {
+    const jobs = outOfAreaJobs();
+    const groups = {};
+    jobs.forEach(j => { const g = j.locationConflict ? 'Listed nearby, but the posting is elsewhere' : j.state ? (STATE_LABEL[j.state] ? `${STATE_LABEL[j.state]}` : 'Outside New England') : 'Far from home'; (groups[g] = groups[g] || []).push(j); });
+    const order = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
+    el.innerHTML = `
+      <div class="lane-header"><div>
+        <h1 class="lane-title">Out of area</h1>
+        <div class="lane-sub">${jobs.length} job${jobs.length === 1 ? '' : 's'} outside your area (${escapeHtml(areaLabel())}). They're kept here, not in Today, Top Fit or your lanes. Change your area in ☰ Advanced → Settings.</div>
+      </div></div>
+      ${!Object.keys(liveData).length ? '<div class="pane-empty">Loading live postings…</div>' : !jobs.length ? '<div class="pane-empty">Nothing outside your area right now.</div>' : order.map(g => `
+        <h3 class="today-h">${escapeHtml(g)} <span>${groups[g].length}</span></h3>
+        ${groups[g].map(j => `
+          <div class="posting-card tq-item">
+            <div class="posting-title">${escapeHtml(j.title)} <span class="wt-badge conflict" title="${escapeAttr(j.locationConflict ? `Listed as ${j.listedLocation}` : '')}">${escapeHtml(j.area.reason.toUpperCase())}</span></div>
+            <div class="posting-company">${escapeHtml(j.company || '')}${j.location ? ' — ' + escapeHtml(j.location) : ''} · ${escapeHtml(j.laneTitle || '')}</div>
+            <div class="posting-actions">
+              ${j.url ? `<a class="posting-apply" target="_blank" href="${escapeAttr(j.url)}" data-apply-id="${escapeAttr(String(j.id))}" data-apply-lane="${escapeAttr(j.laneId)}">View ↗</a>` : ''}
+              <button class="dismiss-btn" data-out-skip="${escapeAttr(String(j.id))}">✕ Hide</button>
+            </div>
+          </div>`).join('')}`).join('')}`;
+    el.querySelectorAll('[data-out-skip]').forEach(b => b.addEventListener('click', () => toggleDismiss(b.getAttribute('data-out-skip'))));
   }
 
   let todayShow = 8;
@@ -1414,7 +1475,7 @@
       <div class="lane-header">
         <div>
           <h1 class="lane-title">Today</h1>
-          <div class="lane-sub">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · from your top priorities${where}</div>
+          <div class="lane-sub">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · top priorities · ${escapeHtml(areaLabel())}${where}</div>
         </div>
       </div>
       <div class="tk-row">
@@ -2754,6 +2815,7 @@
       created: j.created,
       workType: j.workType || 'onsite',
       locationConflict: j.locationConflict || null, // listed in New England, but the posting names another place
+      state: j.state || null,
       listedLocation: j.location || '',
       miles: (j.workType === 'remote') ? null : milesFromHome(j.lat, j.lon),
       laneId,
@@ -2791,6 +2853,7 @@
   }
 
   function passesFilters(job) {
+    if (!inArea(job)) return false; // listed under "Out of area" instead
     if (filters.hideIrrelevant && isIrrelevantRole(job.title)) return false;
 
     if (!filters.showDismissed && dismissedIds[job.id]) return false;
@@ -2962,6 +3025,11 @@
       <div class="nav-section toggle" id="lowerToggle" role="button" aria-expanded="${open}" tabindex="0"><span>${open ? '▾' : '▸'} Lower priorities</span><span>${lower.length} lane${lower.length === 1 ? '' : 's'}${lowerTotal !== null ? ` · ${lowerTotal} job${lowerTotal === 1 ? '' : 's'}` : ''}</span></div>` +
       (open ? lower.map((l, i) => laneItem(l, i, 'lower')).join('') : '') + `
       <div class="nav-divider"></div>
+      <div class="nav-item lower ${activeLane === OUT_ID ? 'active' : ''}" data-nav="${OUT_ID}" title="Jobs outside your area: ${escapeAttr(areaLabel())}">
+        <span class="nav-num">⌖</span><span class="nav-label">Out of area</span>
+        <span class="nav-badges">${anyFetched ? `<span class="nav-count zero">${outOfAreaJobs().length}</span>` : ''}</span>
+      </div>
+      <div class="nav-divider"></div>
       <div class="nav-footnote">↑↓ to move · Enter to open<br>Counts reflect active filters</div>`;
     const tog = document.getElementById('lowerToggle');
     const flip = () => { saveJSON(LOWER_OPEN_KEY, !open); if (open && lower.some(l => l.id === activeLane)) activeLane = ALL_LANES_ID; renderNav(); if (activeLane === ALL_LANES_ID) renderMain(); };
@@ -3076,6 +3144,7 @@
     if (activeLane === TARGETS_ID) { renderTargets(el); return; }
     document.querySelector('.curated-strip').classList.toggle('on-today', activeLane === TODAY_ID);
     if (activeLane === TODAY_ID) { renderToday(el); return; }
+    if (activeLane === OUT_ID) { renderOutOfArea(el); return; }
     if (activeLane === INTEL_ID) { renderIntel(el); return; }
     if (isBizView(activeLane)) { renderNiches(el); return; }
     const isAll = activeLane === ALL_LANES_ID;
@@ -4070,7 +4139,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     if (!document.getElementById('advBackdrop').hidden) return;
     const tag = (document.activeElement.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-    const navIds = isBizView(activeLane) ? BIZ_VIEWS.map(v => v.id) : [TODAY_ID, INTEL_ID, ALL_LANES_ID, TARGETS_ID, ...topLanes().map(l => l.id), ...((lowerOpen() || lowerLanes().some(l => l.id === activeLane)) ? lowerLanes().map(l => l.id) : [])];
+    const navIds = isBizView(activeLane) ? BIZ_VIEWS.map(v => v.id) : [TODAY_ID, INTEL_ID, ALL_LANES_ID, TARGETS_ID, ...topLanes().map(l => l.id), ...((lowerOpen() || lowerLanes().some(l => l.id === activeLane)) ? lowerLanes().map(l => l.id) : []), OUT_ID];
     const idx = navIds.indexOf(activeLane);
     if (e.key === 'ArrowDown') { e.preventDefault(); selectLane(navIds[Math.min(idx + 1, navIds.length - 1)]); }
     if (e.key === 'ArrowUp') { e.preventDefault(); selectLane(navIds[Math.max(idx - 1, 0)]); }
@@ -4192,7 +4261,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     if (stripView === 'top') {
       const anyFetched = Object.keys(liveData).length > 0;
       const ranked = intelJobs(pooledLanes())
-        .filter(j => j.fit.score >= boardSettings.stripMin && !j.locationConflict && passesWhere(j))
+        .filter(j => j.fit.score >= boardSettings.stripMin && inArea(j) && passesWhere(j))
         .map(j => { j.rank = rankJob(j); return j; })
         .sort((x, y) => (y.rank.score - x.rank.score) || (new Date(y.created || 0) - new Date(x.created || 0)))
         .slice(0, boardSettings.stripN);
@@ -4358,6 +4427,8 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
       <div class="adv-sec"><h3>Pipeline</h3>
         <div class="adv-set"><label for="advGoal">Weekly application goal<small>Shown in Search momentum.</small></label><input type="number" id="advGoal" min="1" max="50" value="${prefs.weeklyGoal}"></div>
         <div class="adv-set"><label for="advEnd">Zeiss contract end date<small>Drives the countdown on Today and in Niche Intel.</small></label><input type="date" id="advEnd" value="${escapeAttr(contractEnd())}"></div>
+        <div class="adv-set"><label for="advArea">My area for on-site and hybrid jobs<small>Jobs elsewhere go to “Out of area” in the left rail instead of Today, Top Fit and your lanes.</small></label><select id="advArea">${[['MA', 'Massachusetts only'], ['MA,RI', 'Massachusetts + Rhode Island'], ['MA,RI,NH', 'MA + RI + New Hampshire'], ['MA,RI,NH,CT', 'MA + RI + NH + Connecticut'], ['NE', 'All of New England']].map(([v, l]) => `<option value="${v}" ${(boardSettings.areaStates || 'MA') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="adv-set"><label for="advFieldArea">Field / travel roles<small>Field roles cover a territory, so they can be based in another New England state.</small></label><select id="advFieldArea"><option value="NE" ${boardSettings.fieldArea !== 'same' ? 'selected' : ''}>Anywhere in New England</option><option value="same" ${boardSettings.fieldArea === 'same' ? 'selected' : ''}>Same as on-site</option></select></div>
         <div class="adv-set"><label for="advPay">Pay target<small>Jobs below it rank lower and get a “below target” tag. Nothing is hidden.</small></label><select id="advPay">${[60000, 70000, 75000, 80000, 85000, 90000, 100000, 110000].map(v => `<option value="${v}" ${targetPay() === v ? 'selected' : ''}>$${v / 1000}K+</option>`).join('')}</select></div>
         ${sel('advStale', boardSettings.staleDays, 'Flag a lead as stale after', 'No status change for this many days.', [[7, '7 days'], [10, '10 days'], [14, '14 days'], [21, '21 days']])}
       </div>
@@ -4510,6 +4581,8 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     setB('advLanding', 'landing', el => el.value);
     const goal = body.querySelector('#advGoal'); if (goal) goal.addEventListener('change', () => { const p = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' }); p.weeklyGoal = Math.max(1, parseInt(goal.value, 10) || 10); saveJSON(INTEL_PREFS_KEY, p); refreshBoard(); });
     setB('advPay', 'targetPay', el => parseInt(el.value, 10) || TARGET_PAY_DEFAULT);
+    setB('advArea', 'areaStates', el => el.value);
+    setB('advFieldArea', 'fieldArea', el => el.value);
     const end = body.querySelector('#advEnd'); if (end) end.addEventListener('change', () => { const p = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' }); p.endDate = end.value; saveJSON(INTEL_PREFS_KEY, p); refreshBoard(); });
     body.querySelectorAll('[data-advtier]').forEach(sel => sel.addEventListener('change', () => { setLaneTier(sel.getAttribute('data-advtier'), sel.value); fetchLivePostings(); }));
     const resetTiers = body.querySelector('#advResetTiers'); if (resetTiers) resetTiers.addEventListener('click', () => { resetLaneTiers(); renderAdv(); fetchLivePostings(); });

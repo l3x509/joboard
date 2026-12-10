@@ -114,14 +114,26 @@ async function work() {
     const key = queue.shift();
     try {
       cache.calls.push(Date.now());
-      const u = new URL('https://nominatim.openstreetmap.org/search');
-      u.searchParams.set('q', key); u.searchParams.set('format', 'jsonv2'); u.searchParams.set('limit', '1');
-      u.searchParams.set('countrycodes', 'us'); u.searchParams.set('viewbox', VIEWBOX); u.searchParams.set('bounded', '1');
+      let u;
+      if (key.startsWith('rev:')) {
+        // Which state a point is in (zoom 5 = state level). Key is coordinates rounded to ~1 km.
+        const [lat, lon] = key.slice(4).split(',');
+        u = new URL('https://nominatim.openstreetmap.org/reverse');
+        u.searchParams.set('lat', lat); u.searchParams.set('lon', lon); u.searchParams.set('zoom', '5'); u.searchParams.set('format', 'jsonv2');
+      } else {
+        u = new URL('https://nominatim.openstreetmap.org/search');
+        u.searchParams.set('q', key); u.searchParams.set('format', 'jsonv2'); u.searchParams.set('limit', '1'); u.searchParams.set('addressdetails', '1');
+        u.searchParams.set('countrycodes', 'us'); u.searchParams.set('viewbox', VIEWBOX); u.searchParams.set('bounded', '1');
+      }
       const r = await fetch(u.toString(), { timeout: 15000, headers: { 'User-Agent': UA, Accept: 'application/json' } });
       if (r.status === 429 || r.status >= 500) { queue.push(key); await sleep(60000); continue; }
-      const d = r.ok ? await r.json() : [];
-      // null = looked up, not in New England (or not a place). Not retried.
-      cache.places[key] = d[0] ? { lat: Number(d[0].lat), lon: Number(d[0].lon) } : null;
+      const d = r.ok ? await r.json() : (key.startsWith('rev:') ? {} : []);
+      if (key.startsWith('rev:')) {
+        cache.places[key] = d && d.address && d.address.state ? { state: stateCode(d.address.state) } : null;
+      } else {
+        // null = looked up, not in New England (or not a place). Not retried.
+        cache.places[key] = d[0] ? { lat: Number(d[0].lat), lon: Number(d[0].lon), state: stateCode((d[0].address || {}).state) } : null;
+      }
       save();
     } catch (_) { /* network blip: leave it for the next request */ }
     await sleep(1100); // Nominatim: max 1 request per second
@@ -139,6 +151,33 @@ function coords(j) {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// State of a job: from the location text, the source (Adzuna sends it), or the map
+// ---------------------------------------------------------------------------
+const STATE_NAMES = { alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE', 'district of columbia': 'DC', florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC', 'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY', 'puerto rico': 'PR' };
+const CODES = new Set(Object.values(STATE_NAMES));
+function stateCode(name) { if (!name) return null; const n = String(name).trim(); if (CODES.has(n.toUpperCase()) && n.length === 2) return n.toUpperCase(); return STATE_NAMES[n.toLowerCase()] || null; }
+// Counties that exist in only one New England state (Adzuna writes "Town, County").
+const NE_COUNTY = { barnstable: 'MA', berkshire: 'MA', dukes: 'MA', hampden: 'MA', hampshire: 'MA', nantucket: 'MA', norfolk: 'MA', plymouth: 'MA', suffolk: 'MA', worcester: 'MA',
+  fairfield: 'CT', hartford: 'CT', litchfield: 'CT', 'new haven': 'CT', 'new london': 'CT', tolland: 'CT',
+  kent: 'RI', newport: 'RI', providence: 'RI',
+  belknap: 'NH', carroll: 'NH', cheshire: 'NH', coos: 'NH', grafton: 'NH', hillsborough: 'NH', merrimack: 'NH', rockingham: 'NH', strafford: 'NH', sullivan: 'NH',
+  addison: 'VT', bennington: 'VT', caledonia: 'VT', chittenden: 'VT', 'grand isle': 'VT', lamoille: 'VT', orleans: 'VT', rutland: 'VT', windsor: 'VT',
+  androscoggin: 'ME', aroostook: 'ME', cumberland: 'ME', hancock: 'ME', kennebec: 'ME', knox: 'ME', lincoln: 'ME', oxford: 'ME', penobscot: 'ME', piscataquis: 'ME', sagadahoc: 'ME', somerset: 'ME', waldo: 'ME', york: 'ME' };
+function stateFromText(loc) {
+  const l = String(loc || '');
+  const code = l.match(/,\s*([A-Z]{2})\b/); if (code && CODES.has(code[1])) return code[1];
+  const name = l.toLowerCase().match(new RegExp(`\\b(${Object.keys(STATE_NAMES).sort((a, b) => b.length - a.length).join('|')})\\b`));
+  if (name) return STATE_NAMES[name[1]];
+  const county = l.toLowerCase().match(/,\s*([a-z ]+?) county\b/); if (county && NE_COUNTY[county[1].trim()]) return NE_COUNTY[county[1].trim()];
+  return null;
+}
+function stateFromPoint(lat, lon) {
+  const key = `rev:${Number(lat).toFixed(2)},${Number(lon).toFixed(2)}`;
+  if (key in cache.places) return cache.places[key] ? cache.places[key].state : null;
+  enqueue(key); return null;
+}
+
 // Mutates and returns the job list. Cheap: regexes plus a cache lookup per job.
 function enrich(jobs) {
   for (const j of jobs || []) {
@@ -147,6 +186,10 @@ function enrich(jobs) {
     if (conflict) { j.locationConflict = conflict; delete j.lat; delete j.lon; continue; } // don't trust the listed place
     const c = j.workType === 'remote' ? null : coords(j);
     if (c) { j.lat = c.lat; j.lon = c.lon; }
+    if (j.workType !== 'remote') {
+      // Ambiguous counties (Middlesex: MA or CT; Bristol: MA or RI…) fall through to the map.
+      j.state = stateCode(j.state) || stateFromText(j.location) || (c && c.state) || (c ? stateFromPoint(c.lat, c.lon) : null) || undefined;
+    }
   }
   return jobs;
 }
@@ -160,4 +203,4 @@ function home() {
 }
 function status() { return { home: home(), cachedPlaces: Object.keys(cache.places).length, queued: queue.length, callsToday: cache.calls.length, dailyCap: DAILY_CAP }; }
 
-module.exports = { enrich, enrichLanes, workType, placeKey, locationConflict, home, status };
+module.exports = { enrich, enrichLanes, workType, placeKey, locationConflict, stateFromText, home, status };

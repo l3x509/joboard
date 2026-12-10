@@ -220,6 +220,7 @@ function mapAdzunaJob(j) {
     title: j.title,
     company: j.company && j.company.display_name,
     location: j.location && j.location.display_name,
+    state: j.location && Array.isArray(j.location.area) ? j.location.area[1] : undefined, // e.g. "Massachusetts"
     salaryMin: j.salary_min || null,
     salaryMax: j.salary_max || null,
     created: j.created,
