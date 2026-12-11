@@ -452,6 +452,12 @@
   .wt-badge.hybrid { color: var(--amber); border-color: var(--amber); }
   .wt-badge.field { color: #6fa8ff; border-color: #6fa8ff; }
   .wt-badge.conflict { color: var(--red); border-color: var(--red); }
+  .resume-chip { font-size: 11.5px; color: var(--text-faint); border: 1px solid var(--line); border-radius: 10px; padding: 2px 9px; text-decoration: none; white-space: nowrap; }
+  .resume-chip:hover { color: var(--text); border-color: var(--text-faint); }
+  .resume-chip.strong { color: var(--green); border-color: rgba(70,190,120,.55); }
+  .resume-chip.good { color: var(--text); }
+  .lib-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .lib-row small { grid-column: 1 / -1; color: var(--text-faint); font-size: 11.5px; }
   .senior-badge {
     font-family: var(--mono); font-size: 8.5px; letter-spacing: .06em;
     color: var(--red); border: 1px solid var(--red); border-radius: 3px;
@@ -1463,6 +1469,7 @@
         ${r.fit.hits.length || r.fit.blockers.length ? `<div class="tq-why">${r.fit.hits.length ? 'Matches ' + escapeHtml(r.fit.hits.slice(0, 3).join(', ')) : ''}${r.fit.blockers.length ? ` · <span style="color:var(--amber)">watch: ${escapeHtml(r.fit.blockers.slice(0, 2).join(', '))}</span>` : ''}</div>` : ''}
         <div class="posting-actions">
           ${j.url ? `<a class="posting-apply" target="_blank" href="${escapeAttr(j.url)}" data-apply-id="${escapeAttr(String(j.id))}" data-apply-lane="${escapeAttr(j.laneId)}">View & Apply ↗</a>` : ''}
+          ${resumeChip(j, j.laneId)}
           <button class="prep-btn" data-prep-id="${escapeAttr(String(j.id))}" data-prep-lane="${escapeAttr(j.laneId)}">✨ Prep</button>
           <button class="track-btn" data-tq-save="${escapeAttr(String(j.id))}" title="Keep it in ★ Starred and take it out of today's queue">${starredPostings[j.id] ? '★ Saved' : '☆ Later'}</button>
           <button class="dismiss-btn" data-tq-skip="${escapeAttr(String(j.id))}" title="Not for me — hides it (restore in ☰ Advanced → Filtered out)">✕ Skip</button>
@@ -3565,6 +3572,7 @@
         ${p.desc ? `<div class="posting-desc">${escapeHtml(cleanDescription(p.desc))}</div>` : ''}
         <div class="posting-actions">
           ${p.url ? `<a class="posting-apply" target="_blank" href="${escapeAttr(p.url)}" ${isLive && p.id ? `data-apply-id="${escapeAttr(p.id)}" data-apply-lane="${escapeAttr(laneId)}"` : ''}>View & Apply ↗</a>` : ''}
+          ${isLive && p.id ? resumeChip({ id: p.id, title: p.title, fullText: p.fullText, laneId }, laneId) : ''}
           ${isLive && p.id ? `<button class="prep-btn" data-prep-id="${escapeAttr(p.id)}" data-prep-lane="${escapeAttr(laneId)}" title="Pick the resume, tailor 3 bullets, write a short cover note and draft screening answers (about $0.002 per click)">✨ Prep</button>` : ''}
           ${p.id && appliedIds()[p.id] ? `<span class="resume-tag" title="Logged in your tracker">✓ Applied ${escapeHtml(new Date(appliedIds()[p.id]).toLocaleDateString())}</span>` : `<button class="track-btn" data-track="${trackPayload}">+ Track</button>`}
           ${p.id ? `<button class="dismiss-btn" data-dismiss="${escapeAttr(p.id)}">${isDismissed ? '↩ Restore' : '✕ Dismiss'}</button>` : ''}
@@ -3875,6 +3883,69 @@
   }
   document.getElementById('exportCsvBtn').addEventListener('click', exportLeadsCsv);
 
+  // ===== Resume library + automatic matching =====
+  // Each resume version lives as an editable doc (link below). Every job is matched to the best
+  // version by reading its title and description: a title pattern counts most, then weighted
+  // keywords found in the posting. Weak matches fall back to the lane's usual resume.
+  const RESUME_LIBRARY = [
+    { id: 'bmet', name: 'Biomedical Equipment Technician', url: 'https://claude.ai/artifact/Bi6RXRMuw4BTtDafe8iq4g',
+      bestFor: 'BMET, biomed, HTM, and field service on medical or imaging equipment',
+      title: /\b(biomed\w*|bmet|htm|clinical engineering tech\w*|equipment tech\w*|imaging (service|equipment|engineer)\w*|field service|service (engineer|technician)|customer service engineer|installation (engineer|technician)|depot tech\w*)\b/i,
+      terms: { 'medical device': 3, 'medical equipment': 3, 'biomedical': 3, 'field service': 3, 'preventive maintenance': 2, 'calibrat': 2, 'electrical safety': 2, 'imaging': 2, 'fda': 2, 'patient monitor': 2, 'infusion': 2, 'cmms': 2, 'territory': 2, 'service manual': 1, 'repair': 1, 'install': 1, 'hospital': 1, 'ultrasound': 1, 'x-ray': 1, 'mri': 1, 'travel': 1 } },
+    { id: 'clinical', name: 'Clinical Engineer', url: 'https://claude.ai/artifact/JTREtLZ3k2uf9QfLBXNZZc',
+      bestFor: 'Hospital clinical engineering: connected devices, clinical systems, projects',
+      title: /\bclinical (engineer|systems engineer)\b/i,
+      terms: { 'clinical engineering': 3, 'connected device': 3, 'clinical system': 3, 'medical device integration': 3, 'dicom': 3, 'pacs': 3, 'hl7': 2, 'segmentation': 2, 'memp': 2, 'project': 1, 'vendor': 1, 'cybersecurity': 1 } },
+    { id: 'network', name: 'Network Engineer', url: 'https://claude.ai/artifact/BSu8hmwbmWEndZXMwz3S6M',
+      bestFor: 'NOC, network operations, network, data center and security operations roles',
+      title: /\b(network|noc|data ?cent(er|re)|infrastructure|telecom\w*|voip|911|systems engineer|security (analyst|engineer|operations)|soc)\b/i,
+      terms: { 'cisco': 3, 'fortinet': 3, 'solarwinds': 3, 'noc': 3, 'network operations': 3, 'routing': 2, 'switching': 2, 'router': 2, 'firewall': 2, 'wan': 2, 'data center': 2, 'voip': 2, '24x7': 2, 'azure': 2, 'vmware': 2, 'sentinel': 2, 'crowdstrike': 2, 'qualys': 2, 'vpn': 1, 'dns': 1, 'dhcp': 1, 'bgp': 1, 'ospf': 1, 'lan': 1, 'aws': 1, 'siem': 1, 'incident': 1, 'on-call': 1, 'monitoring': 1 } },
+    { id: 'desktop', name: 'Desktop and IT Support', url: 'https://claude.ai/artifact/APHnqLjH1sBs26eTS5FuBG',
+      bestFor: 'Desktop, help desk, end-user, deployment and field IT support',
+      title: /\b(desktop|help ?desk|service desk|end[- ]user|it support|support (technician|specialist|analyst)|deskside|deployment tech\w*|refresh tech\w*|imac|it technician|field (it|technician))\b/i,
+      terms: { 'windows 11': 3, 'active directory': 3, 'microsoft 365': 3, 'servicenow': 3, 'autotask': 3, 'windows 10': 2, 'office 365': 2, 'm365': 2, 'mdt': 2, 'wds': 2, 'ticket': 2, 'remedy': 2, 'help desk': 2, 'end user': 2, 'end-user': 2, 'laptop': 2, 'desktop': 2, 'powershell': 2, 'password reset': 2, 'mfa': 2, 'deployment': 2, 'windows': 1, 'intune': 1, 'sccm': 1, 'printer': 1, 'mac': 1, 'hardware': 1 } },
+  ];
+  const LANE_DEFAULT_RESUME = { field: 'bmet', bmet: 'bmet', ophth: 'bmet', clinapp: 'bmet', mdcs: 'clinical', noc: 'network', e911: 'network', netqeng: 'network', cyber: 'network', cloudsec: 'network', desktop: 'desktop', healthit: 'desktop', ngo: 'desktop' };
+  // Your own extra versions from the Apply Kit: { name, url, keywords: "a, b, c" }.
+  function allResumes() {
+    const extra = (loadKit().customResumes || []).filter(r => r && r.name).map((r, i) => {
+      const kws = String(r.keywords || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+      const esc = kws.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      return { id: 'custom' + i, name: r.name, url: r.url || '', bestFor: kws.join(', ') || 'Your own version', custom: true,
+        title: esc ? new RegExp(`\\b(${esc})`, 'i') : /$^/, terms: Object.fromEntries(kws.map(k => [k, 4])) }; // your own versions are more specific, so they weigh more
+    });
+    return [...RESUME_LIBRARY, ...extra];
+  }
+  function resumeNamesAll() { return allResumes().map(r => r.name); }
+  function resumeByName(n) { return allResumes().find(r => r.name === n) || null; }
+  const resumeMatchCache = new Map();
+  function matchResume(job, laneId) {
+    const key = `${job.id}|${job.title}|${allResumes().length}`;
+    if (resumeMatchCache.has(key)) return resumeMatchCache.get(key);
+    const text = `${job.title || ''} ${job.fullText || job.text || job.description || job.desc || ''}`.toLowerCase();
+    const scored = allResumes().map(r => {
+      let score = r.title.test(job.title || '') ? (r.custom ? 12 : 8) : 0;
+      const hits = [];
+      Object.entries(r.terms).forEach(([t, w]) => { if (text.includes(t)) { score += w; hits.push([t, w]); } });
+      hits.sort((a, b) => b[1] - a[1]);
+      return { r, score, hits: hits.slice(0, 4).map(h => h[0]) };
+    }).sort((a, b) => b.score - a.score);
+    let best = scored[0];
+    const fallback = allResumes().find(r => r.id === LANE_DEFAULT_RESUME[laneId || job.laneId]);
+    if (best.score < 4 && fallback) best = scored.find(x => x.r === fallback) || best;
+    const out = { name: best.r.name, url: best.r.url, score: best.score, hits: best.hits,
+      strength: best.score >= 12 ? 'strong' : best.score >= 6 ? 'good' : 'weak',
+      runnerUp: scored[1] && scored[1].r !== best.r && scored[1].score >= best.score - 2 ? scored[1].r.name : null };
+    resumeMatchCache.set(key, out);
+    return out;
+  }
+  function resumeChip(job, laneId) {
+    const m = matchResume(job, laneId);
+    const tip = `Best resume for this posting${m.hits.length ? ` — matched on ${m.hits.join(', ')}` : ' (closest by lane)'}${m.runnerUp ? `. Also close: ${m.runnerUp}` : ''}. Click to open it.`;
+    return m.url ? `<a class="resume-chip ${m.strength}" href="${escapeAttr(m.url)}" target="_blank" title="${escapeAttr(tip)}">📄 ${escapeHtml(m.name)}</a>`
+                 : `<span class="resume-chip ${m.strength}" title="${escapeAttr(tip)}">📄 ${escapeHtml(m.name)}</span>`;
+  }
+
   // ===== Apply Kit + Prep + applied logging =====
   // The kit is saved in this browser (and in Data → backup). Prep sends it with one posting to
   // /api/prep. Nothing about the kit is stored on the server.
@@ -3919,7 +3990,8 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     return { ...JSON.parse(JSON.stringify(KIT_DEFAULT)), ...k, laneResume: { ...KIT_DEFAULT.laneResume, ...(k.laneResume || {}) } };
   }
   function saveKit(k) { saveJSON(KIT_KEY, k); syncResumeSelect(); }
-  function resumeForLane(laneId) { const k = loadKit(); return k.laneResume[laneId] || k.resumeNames[k.resumeNames.length - 1] || ''; }
+  function resumeForLane(laneId) { const r = allResumes().find(x => x.id === LANE_DEFAULT_RESUME[laneId]); return r ? r.name : resumeNamesAll()[0]; }
+  function resumeForJob(raw, laneId) { return raw ? matchResume(raw, laneId).name : resumeForLane(laneId); }
   function appliedIds() { return loadJSON(APPLIED_KEY, {}); }
   function copyToClipboard(text, label) {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => showToast(`✓ Copied${label ? ' ' + label : ''}`))
@@ -3929,7 +4001,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
   function syncResumeSelect() {
     const sel = document.getElementById('inResume'); if (!sel) return;
     const have = new Set([...sel.options].map(o => o.value));
-    loadKit().resumeNames.forEach(n => { if (n && !have.has(n)) { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); } });
+    resumeNamesAll().forEach(n => { if (n && !have.has(n)) { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); } });
   }
   function findLiveJob(id, laneId) {
     const pools = laneId && liveData[laneId] ? [laneId, ...Object.keys(liveData)] : Object.keys(liveData);
@@ -3942,7 +4014,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     const follow = new Date(now.getTime() + (Number(k.followUpDays) || 7) * 86400000);
     const existing = leads.findIndex(l => (raw.url && l.url === raw.url) || (l.title === raw.title && (l.company || '').startsWith(raw.company || '~')));
     const lead = { title: raw.title, company: `${raw.company || ''}${raw.location ? ' — ' + raw.location : ''}`, url: raw.url, lane: laneId,
-      resumeVersion: resume || resumeForLane(laneId), status: 'Applied', dateAdded: now.toISOString(), lastStatusChange: now.toISOString(), appliedAt: now.toISOString(), followUpAt: follow.toISOString(), jobId: raw.id,
+      resumeVersion: resume || resumeForJob(raw, laneId), status: 'Applied', dateAdded: now.toISOString(), lastStatusChange: now.toISOString(), appliedAt: now.toISOString(), followUpAt: follow.toISOString(), jobId: raw.id,
       history: [{ s: 'Applied', at: now.toISOString() }] };
     if (existing >= 0) leads[existing] = { ...leads[existing], ...lead, dateAdded: leads[existing].dateAdded || lead.dateAdded };
     else leads.unshift(lead);
@@ -3958,11 +4030,12 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     if (!a) return;
     const card = a.closest('.posting-card'); if (!card || card.querySelector('.applied-ask') || appliedIds()[a.getAttribute('data-apply-id')]) return;
     const id = a.getAttribute('data-apply-id'), lane = a.getAttribute('data-apply-lane');
-    const k = loadKit(), suggested = resumeForLane(lane);
+    const found = findLiveJob(id, lane);
+    const suggested = found ? resumeForJob(found.raw, lane) : resumeForLane(lane);
     const ask = document.createElement('div');
     ask.className = 'applied-ask';
     ask.innerHTML = `<span>Applied?</span>
-      <select data-ask-resume>${k.resumeNames.map(n => `<option ${n === suggested ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select>
+      <select data-ask-resume>${resumeNamesAll().map(n => `<option ${n === suggested ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select>
       <button class="yes" data-ask-yes>Yes, log it</button><button data-ask-no>Not yet</button>`;
     card.appendChild(ask);
     ask.querySelector('[data-ask-no]').addEventListener('click', () => ask.remove());
@@ -4003,7 +4076,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
       fullText: st.pasted || st.raw.text || st.raw.description || '', questions: st.questions };
     try {
       const r = await fetch('/api/prep', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ job, kit: { resumeNames: k.resumeNames, suggestedResume: resumeForLane(st.laneId), answers: k.answers, background: k.background } }) });
+        body: JSON.stringify({ job, kit: { resumeNames: allResumes().map(r => r.name), suggestedResume: resumeForJob(st.raw, st.laneId), answers: k.answers, background: k.background } }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Prep failed');
       st.result = d.prep; st.budget = d.budget;
@@ -4027,7 +4100,8 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
         <div class="prep-block"><h4>Screening answers</h4>${(r.screening || []).map(x => `<div class="prep-qa"><b>${escapeHtml(x.q)}</b>${fillIns(x.a)} ${copyBtn(x.a || '', 'answer')}</div>`).join('')}</div>
         ${(r.keywords || []).length ? `<div class="prep-block"><h4>Keywords to include ${copyBtn(r.keywords.join(', '), 'keywords')}</h4><div class="prep-text">${r.keywords.map(escapeHtml).join(' · ')}</div></div>` : ''}
         ${(r.gaps || []).length ? `<div class="prep-block"><h4>Possible gaps</h4><ul>${r.gaps.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : ''}
-        <div class="kit-row"><button class="add-btn" id="prepLogBtn">✓ I applied with “${escapeHtml(r.resume || resumeForLane(st.laneId))}” — log it</button>
+        <div class="kit-row"><button class="add-btn" id="prepLogBtn">✓ I applied with “${escapeHtml(r.resume || resumeForJob(st.raw, st.laneId))}” — log it</button>
+          ${(resumeByName(r.resume) || {}).url ? `<a class="resume-chip good" target="_blank" href="${escapeAttr(resumeByName(r.resume).url)}">📄 Open this resume</a>` : ''}
           ${st.raw.url ? `<a class="posting-apply" target="_blank" href="${escapeAttr(st.raw.url)}">Open posting ↗</a>` : ''}</div>` : ''}
       ${!loadKit().answers.some(x => (x.a || '').trim()) ? '<div class="prep-block" style="border-color:var(--amber)"><div class="prep-text">Fill in your Apply Kit first (🧰 Apply Kit in the top bar), so Prep can use your answers.</div></div>' : ''}
       <div class="prep-block"><h4>Better results</h4>
@@ -4062,10 +4136,14 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
           </div>`).join('')}
         <button class="curated-collapse-btn" id="kitAddQ">+ Add a question</button>
       </div>
-      <div class="adv-sec"><h3>Resume versions <span class="isec-sub">one per line · the name you save the file under</span></h3>
-        <textarea class="kit-ta" id="kitResumes" rows="5">${escapeHtml(k.resumeNames.join('\n'))}</textarea>
-        <h3 style="margin-top:14px">Which resume each lane uses</h3>
-        ${orderedLanes().map(l => `<div class="kit-row"><span>${escapeHtml(laneLabel(l.id))}</span><select data-kit-lane="${l.id}">${k.resumeNames.map(n => `<option ${n === (k.laneResume[l.id] || '') ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select></div>`).join('')}
+      <div class="adv-sec"><h3>Resume library <span class="isec-sub">every job is matched to the best version automatically — see the 📄 chip on each card</span></h3>
+        ${RESUME_LIBRARY.map(r => `<div class="lib-row"><b>${escapeHtml(r.name)}</b><a class="resume-chip good" href="${escapeAttr(r.url)}" target="_blank">Open ↗</a><small>${escapeHtml(r.bestFor)}</small></div>`).join('')}
+        ${(k.customResumes || []).map((r, i) => `<div class="lib-row"><b>${escapeHtml(r.name)}</b><span>${r.url ? `<a class="resume-chip good" href="${escapeAttr(r.url)}" target="_blank">Open ↗</a> ` : ''}<button class="kit-copy" data-del-res="${i}">✕</button></span><small>Matched on: ${escapeHtml(r.keywords || '—')}</small></div>`).join('')}
+        <h3 style="margin-top:14px">Add your own version</h3>
+        <div class="kit-row"><span>Name</span><input id="resName" placeholder="e.g. Field Service – Imaging" style="flex:1"></div>
+        <div class="kit-row"><span>Link (optional)</span><input id="resUrl" placeholder="Doc or file link" style="flex:1"></div>
+        <div class="kit-row"><span>Match on</span><input id="resKw" placeholder="title words and keywords, comma-separated: imaging, x-ray, field service" style="flex:1"></div>
+        <button class="curated-collapse-btn" id="resAdd">+ Add resume</button>
         <div class="kit-row" style="margin-top:8px"><span>Follow up after</span><select id="kitFollow">${[5, 7, 10, 14].map(d => `<option value="${d}" ${Number(k.followUpDays) === d ? 'selected' : ''}>${d} days</option>`).join('')}</select></div>
       </div>
       <div class="adv-sec"><h3>Background <span class="isec-sub">what Prep is allowed to use — keep it true and current</span></h3>
@@ -4080,8 +4158,12 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     body.querySelectorAll('[data-copy-field]').forEach(b => b.addEventListener('click', () => { const f = b.getAttribute('data-copy-field'); copyToClipboard(f === 'background' ? body.querySelector('#kitBackground').value : (body.querySelector(`[data-kit-field="${f}"]`) || {}).value || '', f); }));
     body.querySelectorAll('[data-del-a]').forEach(b => b.addEventListener('click', () => { k.answers.splice(+b.getAttribute('data-del-a'), 1); save(); renderKit(body); }));
     body.querySelector('#kitAddQ').addEventListener('click', () => { k.answers.push({ q: 'New question', a: '' }); save(); renderKit(body); });
-    body.querySelector('#kitResumes').addEventListener('change', e => { k.resumeNames = e.target.value.split('\n').map(x => x.trim()).filter(Boolean); save(); renderKit(body); });
-    body.querySelectorAll('[data-kit-lane]').forEach(el => el.addEventListener('change', () => { k.laneResume[el.getAttribute('data-kit-lane')] = el.value; save(); }));
+    body.querySelector('#resAdd').addEventListener('click', () => {
+      const name = body.querySelector('#resName').value.trim(); if (!name) { showToast('Give the resume a name'); return; }
+      k.customResumes = [...(k.customResumes || []), { name, url: body.querySelector('#resUrl').value.trim(), keywords: body.querySelector('#resKw').value.trim() }];
+      save(); resumeMatchCache.clear(); renderKit(body); refreshBoard(); showToast(`Added ${name}`);
+    });
+    body.querySelectorAll('[data-del-res]').forEach(b => b.addEventListener('click', () => { k.customResumes.splice(+b.getAttribute('data-del-res'), 1); save(); resumeMatchCache.clear(); renderKit(body); refreshBoard(); }));
     body.querySelector('#kitFollow').addEventListener('change', e => { k.followUpDays = +e.target.value; save(); });
     body.querySelector('#kitBackground').addEventListener('change', e => { k.background = e.target.value; save(); });
     body.querySelector('#kitReset').addEventListener('click', () => { if (confirmReset()) { localStorage.removeItem(KIT_KEY); renderKit(body); showToast('Kit reset to defaults'); } });
