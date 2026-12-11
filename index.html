@@ -3941,7 +3941,7 @@
   }
   function resumeChip(job, laneId) {
     const m = matchResume(job, laneId);
-    const tip = `Best resume for this posting${m.hits.length ? ` — matched on ${m.hits.join(', ')}` : ' (closest by lane)'}${m.runnerUp ? `. Also close: ${m.runnerUp}` : ''}. Click to open it.`;
+    const tip = `Best resume for this posting${m.hits.length ? ` — matched on ${m.hits.join(', ')}` : ' (closest by lane)'}${m.runnerUp ? `. Also close: ${m.runnerUp}` : ''}. Click to open it — for a PDF: ⋯ beside the doc's name → Export → PDF.`;
     return m.url ? `<a class="resume-chip ${m.strength}" href="${escapeAttr(m.url)}" target="_blank" title="${escapeAttr(tip)}">📄 ${escapeHtml(m.name)}</a>`
                  : `<span class="resume-chip ${m.strength}" title="${escapeAttr(tip)}">📄 ${escapeHtml(m.name)}</span>`;
   }
@@ -4138,6 +4138,7 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
       </div>
       <div class="adv-sec"><h3>Resume library <span class="isec-sub">every job is matched to the best version automatically — see the 📄 chip on each card</span></h3>
         ${RESUME_LIBRARY.map(r => `<div class="lib-row"><b>${escapeHtml(r.name)}</b><a class="resume-chip good" href="${escapeAttr(r.url)}" target="_blank">Open ↗</a><small>${escapeHtml(r.bestFor)}</small></div>`).join('')}
+        <p class="adv-note">To download a PDF: open the resume, then ⋯ beside the doc's name → Export → PDF (Word works too).</p>
         ${(k.customResumes || []).map((r, i) => `<div class="lib-row"><b>${escapeHtml(r.name)}</b><span>${r.url ? `<a class="resume-chip good" href="${escapeAttr(r.url)}" target="_blank">Open ↗</a> ` : ''}<button class="kit-copy" data-del-res="${i}">✕</button></span><small>Matched on: ${escapeHtml(r.keywords || '—')}</small></div>`).join('')}
         <h3 style="margin-top:14px">Add your own version</h3>
         <div class="kit-row"><span>Name</span><input id="resName" placeholder="e.g. Field Service – Imaging" style="flex:1"></div>
