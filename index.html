@@ -3909,6 +3909,10 @@
       title: /\b(desktop|help ?desk|service desk|end[- ]user|it support|support (technician|specialist|analyst)|deskside|deployment tech\w*|refresh tech\w*|imac|it technician|field (it|technician))\b/i,
       terms: { 'windows 11': 3, 'active directory': 3, 'microsoft 365': 3, 'servicenow': 3, 'autotask': 3, 'windows 10': 2, 'office 365': 2, 'm365': 2, 'mdt': 2, 'wds': 2, 'ticket': 2, 'remedy': 2, 'help desk': 2, 'end user': 2, 'end-user': 2, 'laptop': 2, 'desktop': 2, 'powershell': 2, 'password reset': 2, 'mfa': 2, 'deployment': 2, 'windows': 1, 'intune': 1, 'sccm': 1, 'printer': 1, 'mac': 1, 'hardware': 1 } },
   ];
+  // General version: for jobs that don't fit one track. Never auto-matched (no title or keywords),
+  // but it's in every resume list so you can pick it.
+  RESUME_LIBRARY.push({ id: 'general', name: 'General IT', url: 'https://claude.ai/artifact/Rwp2iBR1MxdphiX6osTvhK',
+    bestFor: 'Any IT or field service job that mixes several areas; your all-purpose version', title: /$^/, terms: {} });
   const LANE_DEFAULT_RESUME = { field: 'bmet', bmet: 'bmet', ophth: 'bmet', clinapp: 'bmet', mdcs: 'clinical', noc: 'network', e911: 'network', netqeng: 'network', cyber: 'security', cloudsec: 'security', desktop: 'desktop', healthit: 'desktop', ngo: 'desktop' };
   // Your own extra versions from the Apply Kit: { name, url, keywords: "a, b, c" }.
   function allResumes() {
