@@ -175,7 +175,7 @@ function consolidate(out, opts = {}) {
   records.forEach(r => r.lanes.forEach(l => { if (out[l]) out[l].jobs.push(r); }));
 
   // Source runs: count each distinct fetch batch (10-minute buckets) that returned jobs.
-  Object.entries(srcStats).forEach(([src, s]) => {
+  if (!opts.partial) Object.entries(srcStats).forEach(([src, s]) => {
     const st = store.sources[src] = store.sources[src] || { runs: [] };
     if (s.lastFetched) {
       const bucket = Math.floor(s.lastFetched / 600000) * 600000;
@@ -223,6 +223,14 @@ async function verify(id) {
   verifyCalls.push(now);
   const run = verifyTail.then(async () => {
     let result;
+    let target;
+    try { target = new URL(meta.url); } catch (_) { target = null; }
+    const host = target ? target.hostname.toLowerCase() : '';
+    if (!target || !/^https?:$/.test(target.protocol) || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.railway.internal')
+      || /^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host.startsWith('[') || /^\d+$/.test(host)) {
+      meta.verify = { status: 'unavailable', code: 0, note: 'Not a public web address', at: Date.now() }; save();
+      return { id: String(id), verify: meta.verify, status: statusOf(meta) };
+    }
     try {
       const res = await fetch(meta.url, { redirect: 'follow', timeout: 12000, size: 400000, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OpsBoard personal job dashboard; single user)', Accept: 'text/html,application/json' } });
       const body = res.ok ? (await res.text().catch(() => '')).slice(0, 300000) : '';

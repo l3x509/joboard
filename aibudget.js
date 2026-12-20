@@ -86,4 +86,16 @@ function budgetStatus() {
     searches: state.searches, model: MODEL, persistent: !!process.env.DATA_DIR, calls: state.calls.slice(0, 15) };
 }
 
-module.exports = { ai, budgetStatus, BudgetError, costOf, SEARCH_COST, MODEL };
+// For callers that talk to the API themselves (Scout chat): check the cap first, then record the cost.
+function guard(worst = 0.05) {
+  rollover();
+  if (state.spent + worst > BUDGET) throw new BudgetError(`Monthly AI budget reached ($${state.spent.toFixed(2)} of $${BUDGET.toFixed(2)}). Raise BIZ_MONTHLY_BUDGET in Railway or wait until ${nextMonthLabel()}.`);
+}
+function record(model, usage, purpose) {
+  rollover();
+  const { cost, searches: used } = costOf(model || MODEL, usage);
+  state.spent += cost; state.searches += used;
+  state.calls.unshift({ at: new Date().toISOString(), purpose, auto: false, cost: Math.round(cost * 10000) / 10000, searches: used, in: (usage || {}).input_tokens || 0, out: (usage || {}).output_tokens || 0 });
+  state.calls = state.calls.slice(0, 40); save();
+}
+module.exports = { guard, record, ai, budgetStatus, BudgetError, costOf, SEARCH_COST, MODEL };

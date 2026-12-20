@@ -9,8 +9,14 @@
 //   ADZUNA_APP_ID   - from https://developer.adzuna.com/
 //   ADZUNA_APP_KEY  - from https://developer.adzuna.com/
 //   PORT            - Railway sets this automatically, no action needed
-//   ALLOWED_ORIGIN  - optional, restrict CORS to your dashboard's origin
-//                      (leave unset to allow any origin, fine for personal use)
+//   ALLOWED_ORIGIN  - optional, comma-separated origins allowed to call the API cross-site.
+//                      Unset (default): only the dashboard this server serves can call it.
+//   OPS_ACCESS_TOKEN - optional. When set, every POST and AI call needs this token
+//                      (the dashboard asks once and keeps it in the browser).
+//   AI_DAILY_CALLS  - optional, max AI calls per IP per day (default 200). The monthly $
+//                      cap is BIZ_MONTHLY_BUDGET (aibudget.js) and now also covers Scout chat.
+//   VERIFY_DAILY_LIMIT - optional, max application-link checks per day (default 300).
+//   ADZUNA_AREA_MODE - 'radius' to go back to Boston + radius; default is Massachusetts statewide.
 
 require('dotenv').config();
 const express = require('express');
@@ -30,8 +36,71 @@ const APP_KEY = process.env.ADZUNA_APP_KEY;
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
 
-app.use(cors({ origin: ALLOWED_ORIGIN }));
-app.use(express.json());
+// ===== Security (spec §12) =====
+// The dashboard is served by this same server, so cross-origin access is off unless ALLOWED_ORIGIN
+// lists other origins (comma-separated). Optional OPS_ACCESS_TOKEN: when set, every POST and every
+// AI call must send it (the dashboard asks once and keeps it in this browser).
+const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGIN || '').split(',').map(x => x.trim()).filter(x => x && x !== '*');
+const ACCESS_TOKEN = process.env.OPS_ACCESS_TOKEN || '';
+app.set('trust proxy', 1); // Railway sits behind one proxy: req.ip is the real client
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
+  });
+  if (req.secure || req.get('x-forwarded-proto') === 'https') res.set('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
+app.use(cors({ origin: (origin, cb) => cb(null, !origin ? false : ALLOWED_ORIGINS.includes(origin) ? origin : false) }));
+app.use(express.json({ limit: '300kb' }));
+
+// Small in-memory rate limiter (no dependency). Buckets per IP per rule.
+const hits = new Map();
+function limiter(name, perMin, perDay = 0) {
+  return (req, res, next) => {
+    const now = Date.now(), key = `${name}|${req.ip}`;
+    const h = hits.get(key) || { m: [], d: [] };
+    h.m = h.m.filter(t => now - t < 60000); h.d = h.d.filter(t => now - t < 86400000);
+    if (h.m.length >= perMin || (perDay && h.d.length >= perDay)) {
+      res.set('Retry-After', String(h.m.length >= perMin ? 60 : 3600));
+      return res.status(429).json({ error: h.m.length >= perMin ? 'Too many requests — wait a minute.' : 'Daily limit for this action reached.' });
+    }
+    h.m.push(now); if (perDay) h.d.push(now); hits.set(key, h); next();
+  };
+}
+setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (!h.d.some(t => now - t < 86400000) && !h.m.some(t => now - t < 60000)) hits.delete(k); }, 600000).unref();
+// Requests that change things or spend money must come from the dashboard page (same origin)
+// and, if OPS_ACCESS_TOKEN is set, carry the token.
+function sameOrigin(req) {
+  const site = req.get('sec-fetch-site');
+  if (site && !['same-origin', 'none'].includes(site)) return false;
+  const origin = req.get('origin');
+  if (!origin) return true; // non-browser client: the token (if set) decides
+  try { const o = new URL(origin); return o.host === req.get('host') || ALLOWED_ORIGINS.includes(origin); } catch (_) { return false; }
+}
+function guarded(req, res, next) {
+  if (!sameOrigin(req)) return res.status(403).json({ error: 'Requests must come from the dashboard.' });
+  if (ACCESS_TOKEN) {
+    const got = String(req.get('x-ops-token') || '');
+    const a = Buffer.from(got), b = Buffer.from(ACCESS_TOKEN);
+    if (a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) return res.status(401).json({ error: 'Access token required', needToken: true });
+  }
+  next();
+}
+app.use('/api/', limiter('api', 240));
+app.post('/api/*', guarded);
+const AI_LIMIT = limiter('ai', 12, Number(process.env.AI_DAILY_CALLS || 200));
+['/api/prep', '/api/analyze', '/api/scout', '/api/niche/discover', '/api/niche/evaluate', '/api/niche/hot/analyze', '/api/niche/hot/writeup', '/api/niche/hot/check'].forEach(p => app.post(p, AI_LIMIT));
+app.get('/api/niche/hot', (req, res, next) => (req.query.refresh === 'true' ? guarded(req, res, () => AI_LIMIT(req, res, next)) : next()));
+app.post('/api/verify', limiter('verify', 30));
+const REFRESH_LIMIT = limiter('refresh', 6, 120); // forced refreshes spend Adzuna/JSearch quota
+app.get(['/api/jobs/all', '/api/jobs'], (req, res, next) => (req.query.refresh === 'true' || req.query.deep === 'true' ? REFRESH_LIMIT(req, res, next) : next()));
+app.get('/api/auth/check', (req, res) => res.json({ tokenRequired: !!ACCESS_TOKEN }));
 
 // Serve the dashboard directly from the repo root — matches this repo's
 // flat file layout (index.html sits alongside server.js, no /public subfolder).
@@ -466,6 +535,65 @@ app.post('/api/prep', async (req, res) => {
   } catch (e) { bizErr(res, e); }
 });
 
+// ===== AI job analysis (spec §6) =====
+// The baseline score comes from match.js (deterministic). The AI reads the actual posting against
+// the VERIFIED profile from profile.js (never the browser's copy) and explains fit, gaps and next steps.
+// Haiku through aibudget.js (monthly cap). Cached 24 h per job text so a double click costs nothing.
+const ANALYZE_SYSTEM = `You analyze one job posting for one job seeker against his VERIFIED profile. Return ONLY a JSON object, no prose, no code fences:
+{"category": "<exactly one of: Strong match | Good match | Possible match | Weak match | Not suitable>",
+ "overall": "<2-3 sentences: overall compatibility>",
+ "reasoning": "<3-5 sentences explaining the category, citing specific lines of the posting>",
+ "relevantExperience": ["<his verified experience that applies, each tied to a posting requirement>"],
+ "matchingSkills": ["<skills in the posting he has verified>"],
+ "missing": [{"item": "<requirement>", "status": "<Not confirmed | Required certification not currently active | Not held>", "required": <true|false|null>}],
+ "salary": "<one sentence vs his target range>",
+ "geography": "<one sentence: location, arrangement, Massachusetts eligibility>",
+ "concerns": ["<things to check before applying>"],
+ "recommendation": "<one sentence: prioritize applying | worth applying | review requirements | low priority | do not prioritize, and why>",
+ "application": null OR {"resume": "<exactly one of the resume names given>", "resumeWhy": "<one sentence>",
+   "resumeImprovements": ["<3-5 truthful edits: reorder, reword in the posting's language, emphasize>"],
+   "emphasize": ["<3-5 experiences to lead with>"],
+   "interviewQuestions": ["<5 likely questions for THIS role>"],
+   "outreach": "<recruiter message, 70-110 words, first person, plain, no clichés>"}}
+Hard rules:
+- Use ONLY the verified profile. Never invent experience, employers, dates, numbers, tools, certifications, education or accomplishments.
+- Certifications he holds only as inactive/expired must never be presented as active. If a posting requires an active one, list it under "missing" with status "Required certification not currently active".
+- Skills not in the profile (e.g. BGP, OSPF, EIGRP, STP, CCNP, wireless design, Python) are "Not confirmed" — not confirmed deficiencies and never claimed.
+- He has no degree. If one is required, list it as "Not held".
+- "application" is an object ONLY for Strong match or Good match; otherwise null.
+- Keep the baseline score in mind; you may disagree, but say why in "reasoning".`;
+const analyzeCache = new Map();
+app.post('/api/analyze', async (req, res) => {
+  const { job = {}, baseline = {}, resumeNames = [], prefs = {} } = req.body || {};
+  if (!job.title || typeof job.title !== 'string') return res.status(400).json({ error: 'Missing job' });
+  const posting = clip(job.fullText || job.text || job.description, 12000);
+  const names = (Array.isArray(resumeNames) ? resumeNames : []).map(r => clip(r, 80)).filter(Boolean).slice(0, 10);
+  const salaryMin = Number(prefs.salaryMin) || profile.DEFAULT_PREFS.salaryMin, salaryMax = Number(prefs.salaryMax) || profile.DEFAULT_PREFS.salaryMax;
+  const cacheKey = require('crypto').createHash('sha1').update([job.id, job.title, posting, names.join('|'), salaryMin, salaryMax].join('\u0001')).digest('hex');
+  const hit = analyzeCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 86400000 && req.body.force !== true) return res.json({ ...hit.data, fromCache: true });
+  const ask = [
+    `VERIFIED PROFILE:\n${profile.profileText()}`,
+    `TARGET: $${salaryMin.toLocaleString()}–$${salaryMax.toLocaleString()} full-time, anywhere in Massachusetts, on-site or hybrid (remote OK if Massachusetts residents qualify).`,
+    `RESUME VERSIONS: ${names.join(' | ') || 'General IT'}`,
+    `BASELINE SCORE (rules-based): ${Number(baseline.pct) || 0}% — ${clip(baseline.category, 30)}\n${(Array.isArray(baseline.breakdown) ? baseline.breakdown : []).slice(0, 6).map(b => `${clip(b.label, 40)}: ${Number(b.points) || 0}/${Number(b.weight) || 0} — ${clip(b.why, 200)}`).join('\n')}`,
+    `JOB:\nTitle: ${clip(job.title, 200)}\nCompany: ${clip(job.company, 120)}\nLocation: ${clip(job.location, 120)}\nArrangement: ${clip(job.workType, 20)}\nPay: ${job.salaryMin || job.salaryMax ? `${Number(job.salaryMin) || ''}–${Number(job.salaryMax) || ''}${job.salaryPredicted ? ' (estimate)' : ''}` : 'not listed'}\nEmployment: ${clip(job.contractType || job.contractTime, 30) || 'not stated'}\n\nPosting text:\n${posting || '(only the title is available — say so and keep the analysis cautious)'}`,
+  ].join('\n\n---\n\n');
+  try {
+    const text = await aibudget.ai({ system: ANALYZE_SYSTEM, ask, maxTokens: 2200, searches: 0, purpose: 'job-analysis' });
+    const out = parseJsonLoose(text);
+    if (!out) return res.status(502).json({ error: 'Could not read the AI response — try again.' });
+    const CATS = ['Strong match', 'Good match', 'Possible match', 'Weak match', 'Not suitable'];
+    if (!CATS.includes(out.category)) out.category = clip(baseline.category, 30) && CATS.includes(baseline.category) ? baseline.category : 'Possible match';
+    if (!['Strong match', 'Good match'].includes(out.category)) out.application = null;
+    if (out.application && names.length && !names.includes(out.application.resume)) out.application.resume = names[0];
+    const data = { analysis: out, at: new Date().toISOString(), model: aibudget.MODEL, budget: aibudget.budgetStatus() };
+    analyzeCache.set(cacheKey, { at: Date.now(), data });
+    if (analyzeCache.size > 300) analyzeCache.delete(analyzeCache.keys().next().value);
+    res.json(data);
+  } catch (e) { bizErr(res, e); }
+});
+
 // One-glance health: is each source working, and how old is the newest posting?
 function adzunaHealth() {
   const newest = Object.values(cache).reduce((m, e) => Math.max(m, ...(e.jobs || []).map(j => new Date(j.created).getTime() || 0)), 0) || null;
@@ -582,6 +710,7 @@ let cachedPostings = null; // { items, refreshedAt } — in-memory, cleared on s
 const POSTINGS_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
 async function callScout(messages, maxTokens, maxSearches, system = SCOUT_SYSTEM_PROMPT) {
+  aibudget.guard(maxSearches * aibudget.SEARCH_COST + 0.05);
   const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -605,6 +734,7 @@ async function callScout(messages, maxTokens, maxSearches, system = SCOUT_SYSTEM
     throw new Error(`Anthropic API error ${apiRes.status}: ${text.slice(0, 300)}`);
   }
   const data = await apiRes.json();
+  try { aibudget.record(data.model || 'claude-sonnet-5', data.usage, 'scout'); } catch (_) {}
   const textBlocks = (data.content || []).filter(b => b.type === 'text').map(b => b.text);
   return textBlocks.join('\n\n').trim();
 }
@@ -650,7 +780,7 @@ app.post('/api/scout', async (req, res) => {
       || "Couldn't generate a response — try rephrasing.";
     res.json({ reply });
   } catch (err) {
-    res.status(502).json({ error: err.message });
+    res.status(err.budget ? 402 : 502).json({ error: err.message });
   }
 });
 
@@ -658,7 +788,7 @@ app.post('/api/scout', async (req, res) => {
 // Scout research costs a few cents per run (web search + generation); cached 12h per focus.
 // All business AI calls run on Haiku 5.5 through aibudget.js (monthly cap, default $1).
 const aibudget = require('./aibudget');
-const bizErr = (res, e) => res.status(e.budget ? 402 : 502).json({ error: e.message, budget: aibudget.budgetStatus() });
+const bizErr = (res, e) => res.status(e.budget ? 402 : 502).json({ error: String(e.message || 'AI request failed').replace(/sk-ant-[\w-]+/g, '[key]'), budget: aibudget.budgetStatus() });
 app.get('/api/niche/budget', (req, res) => res.json(aibudget.budgetStatus()));
 app.post('/api/niche/discover', async (req, res) => {
   try { res.json(await niche.discover(null, String(req.body.focus || '').slice(0, 120), req.body.forceRefresh === true)); }
@@ -697,6 +827,14 @@ app.post('/api/niche/hot/check', async (req, res) => {
   catch (e) { bizErr(res, e); }
 });
 niche.startHotScanner(!!ANTHROPIC_API_KEY);
+
+// Errors never send stack traces or secrets to the browser.
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' });
+  if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+  console.error('Unhandled error:', err && err.message);
+  res.status(500).json({ error: 'Server error' });
+});
 
 app.listen(PORT, () => {
   console.log(`Job board API listening on port ${PORT}`);
