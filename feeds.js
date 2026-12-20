@@ -32,11 +32,15 @@ const STATE_FILE = path.join(DATA_DIR, 'opsboard-feeds.json');
 const UA = 'Mozilla/5.0 (compatible; OpsBoard personal job dashboard; single user)';
 const HOUR = 3600000, DAY = 24 * HOUR;
 const MAX_AGE_DAYS = 45;
-const HOME = process.env.FEEDS_HOME || 'Boston, MA';
+const HOME = process.env.FEEDS_HOME || 'Massachusetts'; // statewide; every API below accepts a state name
 
 // Search phrases per lane for the keyword-search feeds (USAJOBS, Jooble, JSearch).
 const TERMS = {
-  noc: ['NOC engineer', 'NOC technician', 'network operations center'],
+  netqeng: ['network engineer', 'network infrastructure engineer', 'network support engineer'],
+  noc: ['NOC engineer', 'network operations engineer', 'network operations analyst', 'network monitoring engineer'],
+  infra: ['infrastructure engineer', 'infrastructure operations engineer', 'systems administrator'],
+  voip: ['VoIP engineer', 'unified communications engineer', 'telecommunications engineer'],
+  netadmin: ['network administrator'],
   field: ['field service engineer', 'field service technician', 'imaging service engineer'],
   cyber: ['SOC analyst', 'cybersecurity analyst'],
   e911: ['NG911 911 engineer'],
@@ -46,13 +50,12 @@ const TERMS = {
   healthit: ['Epic analyst', 'clinical systems analyst'],
   cloudsec: ['cloud security engineer'],
   clinapp: ['clinical applications specialist'],
-  netqeng: ['network engineer'],
   ophth: ['ophthalmic technician service'],
 };
 
 // Top-priority lanes (sent by the dashboard). Keyword feeds with a quota search these first,
 // and JSearch searches ONLY these, so its small free quota goes where it matters.
-let topLanes = (process.env.TOP_LANES || 'field,noc,desktop,bmet').split(',').map(x => x.trim());
+let topLanes = (process.env.TOP_LANES || require('./profile').DEFAULT_PREFS.topLanes.join(',')).split(',').map(x => x.trim());
 function setTop(list) { if (Array.isArray(list) && list.length) topLanes = list.filter(k => TERMS[k]); }
 function termsInOrder(onlyTop = false) {
   const keys = [...topLanes, ...Object.keys(TERMS).filter(k => !topLanes.includes(k))];
@@ -137,7 +140,7 @@ const WORKDAY = [
   const [company, host, tenant, site, region] = s.split('|').map(x => (x || '').trim());
   if (company && host && tenant && site) WORKDAY.push({ company, host, tenant, site, region: region || '' });
 });
-const WD_TERMS = ['field service', 'technician', 'network', 'security', 'IT support', 'systems administrator', 'Epic', 'biomedical', 'clinical engineer'];
+const WD_TERMS = ['network', 'infrastructure', 'NOC', 'telecom', 'field service', 'technician', 'security', 'IT support', 'systems administrator', 'Epic', 'biomedical', 'clinical engineer'];
 
 function workdayPosted(s) {
   const t = String(s || '').toLowerCase();
@@ -192,8 +195,7 @@ async function fetchUsajobs() {
     for (const phrase of phrases) {
       const u = new URL('https://data.usajobs.gov/api/search');
       u.searchParams.set('Keyword', phrase);
-      u.searchParams.set('LocationName', 'Boston, Massachusetts');
-      u.searchParams.set('Radius', '120');
+      u.searchParams.set('LocationName', HOME);
       u.searchParams.set('ResultsPerPage', '50');
       u.searchParams.set('DatePosted', '30');
       countCall('usajobs');
@@ -228,7 +230,7 @@ async function fetchJooble() {
       countCall('jooble');
       const data = await http(`https://jooble.org/api/${encodeURIComponent(key)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keywords: phrase, location: HOME, radius: '80', page: '1', ResultOnPage: '50' }),
+        body: JSON.stringify({ keywords: phrase, location: HOME, page: '1', ResultOnPage: '50' }),
       });
       for (const j of data.jobs || []) {
         out.push(job({ id: `jooble-${j.id}`, title: j.title, company: j.company, location: j.location, created: j.updated,
@@ -253,7 +255,7 @@ async function fetchJsearch() {
   for (const phrases of termsInOrder(true)) {
     if (callsThisMonth('jsearch') >= cap) { stopped = `Monthly limit of ${cap} calls reached`; break; }
     const u = new URL('https://jsearch.p.rapidapi.com/search');
-    u.searchParams.set('query', `${phrases.join(' OR ')} near ${HOME}`);
+    u.searchParams.set('query', `${phrases.join(' OR ')} in ${HOME}`);
     u.searchParams.set('page', '1'); u.searchParams.set('num_pages', '1');
     u.searchParams.set('date_posted', 'week'); u.searchParams.set('country', 'us');
     countCall('jsearch');
@@ -362,7 +364,7 @@ function lanes() {
     for (const j of feed(name).jobs || []) {
       if (seen.has(j.id)) continue; seen.add(j.id);
       const lane = classifyLane(j.title); if (!lane) continue;
-      (out[lane] = out[lane] || []).push(j);
+      (out[lane] = out[lane] || []).push(j.fetchedAt ? j : { ...j, fetchedAt: feed(name).okAt || feed(name).fetchedAt || null });
     }
   }
   return out;
