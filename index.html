@@ -706,6 +706,26 @@
   .match { display: inline-block; font-family: var(--mono); font-size: 10px; letter-spacing: .05em; text-transform: uppercase; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--line); color: var(--text-faint); }
   .match.strong { color: var(--green); border-color: var(--green); background: rgba(70,190,120,.08); }
   .match.good { color: var(--amber); border-color: var(--amber); }
+  .match.possible { color: var(--teal, #3bb); border-color: var(--teal, #3bb); }
+  .match.weak, .match.nosuit, .match.fair { color: var(--text-faint); }
+
+  .job-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .job-actions button, .job-actions a { font: inherit; font-size: 11px; padding: 3px 7px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--text); cursor: pointer; text-decoration: none; }
+  .job-actions a.primary { border-color: var(--green); color: var(--green); }
+  .job-actions .on { color: var(--amber); border-color: var(--amber); }
+  .ops-status { display: flex; flex-wrap: wrap; gap: 6px 14px; font-family: var(--mono); font-size: 11px; color: var(--text-faint); padding: 6px 2px; }
+  .ops-status b { color: var(--text); font-weight: 600; } .ops-status .bad { color: var(--red); } .ops-status .warn { color: var(--amber); } .ops-status .ok { color: var(--green); }
+  .ana-sec { margin: 0 0 14px; } .ana-sec h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-faint); }
+  .ana-sec ul { margin: 0; padding-left: 18px; } .ana-sec li { margin: 2px 0; }
+  .ana-note { width: 100%; min-height: 90px; }
+  .sq-table { width: 100%; border-collapse: collapse; font-size: 12px; } .sq-table td, .sq-table th { padding: 4px 6px; border-top: 1px solid var(--line); text-align: left; }
+  .match-details { margin: 6px 0 2px; font-size: 12px; }
+  .match-details summary { cursor: pointer; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+  .md-table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+  .md-table td { padding: 3px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  .md-num { font-family: var(--mono); white-space: nowrap; }
+  .md-line { margin: 4px 0; line-height: 1.4; } .md-line.warn { color: var(--amber); } .md-line.faint { color: var(--text-faint); font-size: 11px; }
+  .md-st { color: var(--text-faint); }
   .tk-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0 22px; }
   .tk { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
   .tk-big { font-family: var(--mono); font-size: 26px; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -819,6 +839,7 @@
 
 
   <div class="curated-strip">
+    <div class="ops-status job-only" id="opsStatus" aria-live="polite"></div>
     <div class="health-banner job-only" id="healthBanner" hidden></div>
     <div class="curated-strip-head">
       <div>
@@ -871,6 +892,15 @@
 
 <div class="toast" id="toast"></div>
 
+<div class="adv-backdrop" id="anaBackdrop" hidden>
+  <aside class="adv-drawer" id="anaDrawer" role="dialog" aria-modal="true" aria-labelledby="anaTitle">
+    <div class="adv-head">
+      <div><div class="adv-title" id="anaTitle">Job analysis</div><div class="adv-sub" id="anaSub"></div></div>
+      <button class="scout-close-btn" id="anaCloseBtn">✕ Close</button>
+    </div>
+    <div class="adv-body" id="anaBody"></div>
+  </aside>
+</div>
 <div class="adv-backdrop" id="prepBackdrop" hidden>
   <aside class="adv-drawer" id="prepDrawer" role="dialog" aria-modal="true" aria-labelledby="prepTitle">
     <div class="adv-head">
@@ -920,8 +950,27 @@
   </div>
 </div>
 
+<script src="/shared/profile.js"></script>
+<script src="/shared/match.js"></script>
 <script>
   const LANES = [{"num": 1, "id": "noc", "title": "NOC / IT Support / Systems", "sub": "Your strongest lane — 8 years NG911 infrastructure, NOC ops", "postings": [{"title": "NOC Technician", "company": "Granite Telecommunications — Quincy, MA", "meta": "~$50K–$69K (Glassdoor est.) · On-site", "url": "https://www.glassdoor.com/job-listing/noc-technician-granite-telecommunications-JV_IC1154667_KO0,14_KE15,41.htm?jl=1009919712219", "desc": "Monitors and troubleshoots client network infrastructure, manages a ticket queue, and works across SD-WAN, firewalls, and enterprise networking. CCNA or Network+ called out directly as qualifying certs. <b style=\"color:var(--red)\">Below your $80K target</b> — worth checking if it's a stepping stone toward their Cloud Ops / Senior roles."}], "snapshot": "Snapshot pulled Aug 19, 2026 — ask Claude to refresh for new postings.", "feeds": [{"url": "https://www.indeed.com/jobs?q=NOC+engineer&l=Boston%2C+MA", "label": "Indeed"}, {"url": "https://www.linkedin.com/jobs/search/?keywords=NOC%20Engineer&location=Boston%2C%20Massachusetts", "label": "LinkedIn"}, {"url": "https://www.ziprecruiter.com/candidate/search?search=NOC+Engineer&location=Boston%2C+MA", "label": "ZipRecruiter"}, {"url": "https://www.simplyhired.com/search?q=noc+engineer&l=massachusetts", "label": "SimplyHired"}, {"url": "https://www.glassdoor.com/Job/jobs.htm?sc.keyword=NOC+engineer&locT=S&locId=1154532", "label": "Glassdoor"}], "filterNote": "Try also: \"network operations\", \"systems administrator\" — widen if results are thin."}, {"num": 2, "id": "field", "title": "Field Service Engineer", "sub": "Medical device / regulated equipment — direct match to Zeiss work", "postings": [{"title": "Field Service Engineer II (Medical Devices)", "company": "Boston Scientific — Boston, MA", "meta": "~$77K–$104K (market est.) · Northeast region travel", "url": "https://jobs.bostonscientific.com/job/Boston-Field-Service-Engineer-II-(Medical-Devices)-Boston,-MA-MA-02101/1405621600/", "desc": "Supports Cardiovascular Division products (IVUS, AngioJet, FARAPULSE, and similar systems) across the Northeast. Requires an Associate's degree/technical diploma plus 1 year experience — <b style=\"color:var(--green)\">or an equivalent combination of training and work experience</b>, which directly fits your background."}], "snapshot": "Snapshot pulled Aug 19, 2026 — ask Claude to refresh for new postings.", "feeds": [{"url": "https://www.indeed.com/jobs?q=field+service+engineer+medical+device&l=Massachusetts", "label": "Indeed"}, {"url": "https://www.linkedin.com/jobs/search/?keywords=Field%20Service%20Engineer%20Medical%20Device&location=Massachusetts", "label": "LinkedIn"}, {"url": "https://www.ziprecruiter.com/Jobs/Field-Service-Engineer/-in-Boston,MA", "label": "ZipRecruiter"}, {"url": "https://jobs.bostonscientific.com/search/?q=field+service", "label": "Boston Scientific"}, {"url": "https://www.glassdoor.com/Job/massachusetts-field-service-engineer-jobs-SRCH_IL.0,13_IS3399_KO14,36.htm", "label": "Glassdoor"}], "filterNote": "Also check GE HealthCare, Philips, Siemens Healthineers, Canon Medical career pages directly.", "companies": ["GE HealthCare", "Philips", "Siemens Healthineers", "Canon Medical"]}, {"num": 3, "id": "cyber", "title": "Cybersecurity / SOC Analyst", "sub": "Apply Tier 1 / Associate level — matches your BCS 365 experience", "postings": [{"title": "Cybersecurity Analyst / SOC Analyst (multiple levels)", "company": "State Street — Quincy, MA", "meta": "~$80K–$120K (market est.) · Hybrid", "url": "https://www.glassdoor.com/Job/boston-soc-analyst-jobs-SRCH_IL.0,6_IC1154532_KO7,18.htm", "desc": "State Street's Fusion Center runs 24/7 threat detection and response; they post multiple SOC tiers regularly. <b style=\"color:var(--amber)\">Filter for \"Cybersecurity Analyst\" or entry associate-level</b> — the Lead/Senior postings want 4+ years dedicated SOC/IR experience, above your current level."}], "snapshot": "Snapshot pulled Aug 19, 2026 — ask Claude to refresh for new postings.", "feeds": [{"url": "https://www.indeed.com/jobs?q=SOC+analyst&l=Boston%2C+MA", "label": "Indeed"}, {"url": "https://www.linkedin.com/jobs/search/?keywords=SOC%20Analyst%20Tier%201&location=Boston%2C%20Massachusetts", "label": "LinkedIn"}, {"url": "https://www.ziprecruiter.com/Jobs/Soc-Analyst-Tier-1/-in-Boston,MA", "label": "ZipRecruiter"}, {"url": "https://www.glassdoor.com/Job/boston-entry-level-cyber-security-jobs-SRCH_IL.0,6_IC1154532_KO7,33.htm", "label": "Glassdoor"}], "filterNote": "Search \"Tier 1\" or \"Associate\" explicitly — avoids senior-level mismatches."}, {"num": 4, "id": "e911", "title": "E911 / NG911 Niche", "sub": "Specialized — thin but high-fit when it hits", "postings": [], "snapshot": "Nothing matching your Technical/IT profile is currently open on NENA/MassNENA — this lane is link-only until something posts. Check back regularly; it moves in bursts.", "feeds": [{"url": "https://www.ziprecruiter.com/Jobs/E911-Engineer", "label": "ZipRecruiter (E911)"}, {"url": "https://www.indeed.com/q-Ng911-jobs.html", "label": "Indeed (NG911)"}, {"url": "https://jobs.nena.org/jobs/state/massachusetts/", "label": "NENA board"}, {"url": "https://www.massnena.org/jobs-1-1", "label": "MassNENA"}, {"url": "https://www.everbridge.com/about/careers/", "label": "Everbridge (Burlington, MA)"}, {"url": "https://www.indeed.com/q-motorola-solutions-l-massachusetts-jobs.html", "label": "Motorola Solutions"}], "filterNote": "Lead with named product experience (Motorola CallWorks, OMON) in any application here.", "companies": ["Everbridge", "Motorola Solutions"]}, {"num": 5, "id": "desktop", "title": "Desktop Support / End User Support", "sub": "Direct match — six roles on your resume touch this exact work", "postings": [{"title": "End User Support Specialist", "company": "Barings — Boston, MA", "meta": "$85,900–$137,500 (posted range) · On-site/Hybrid", "url": "https://www.simplyhired.com/search?q=desktop+support+specialist&l=boston,+ma", "desc": "First and second-line support for end users, resolving technical issues and maintaining high service standards — direct overlap with your Rue La La and Harvard SPH experience. Link goes to the search result; open it and look for the Barings listing specifically since direct-apply links go stale fast on aggregators."}], "snapshot": "Snapshot pulled Aug 19, 2026 — ask Claude to refresh for new postings.", "feeds": [{"url": "https://www.indeed.com/jobs?q=desktop+support&l=Boston%2C+MA", "label": "Indeed"}, {"url": "https://www.linkedin.com/jobs/search/?keywords=Desktop%20Support&location=Boston%2C%20Massachusetts", "label": "LinkedIn"}, {"url": "https://www.ziprecruiter.com/Jobs/Desktop-Support/-in-Boston,MA", "label": "ZipRecruiter"}, {"url": "https://www.glassdoor.com/Job/boston-desktop-support-jobs-SRCH_IL.0,6_IC1154532_KO7,22.htm", "label": "Glassdoor"}], "filterNote": "Watch pay carefully in this lane — many desktop support postings run $50K–$70K; filter for \"End User Support,\" \"IT Support Engineer,\" or \"Senior\" to stay near your target."}, {"num": 6, "id": "ngo", "title": "UN / NGO / International", "sub": "Honest flag: most open roles are field-based, local-salary, or need prior INGO experience", "postings": [], "snapshot": "Checked ReliefWeb/UNjobs directly — current ICT/IT Support postings are based in Ethiopia, Kenya, Syria, Philippines, etc., paying local rates well under $80K USD-equivalent, or explicitly require prior NGO/INGO field experience. No US-based, $80K+ match right now. Worth checking periodically — this shifts often — but don't expect this lane to move as fast as the others.", "feeds": [{"url": "https://careers.un.org/jobopening", "label": "UN Careers portal"}, {"url": "https://inspira.un.org/", "label": "UN Inspira"}, {"url": "https://reliefweb.int/jobs", "label": "ReliefWeb Jobs"}, {"url": "https://www.impactpool.org/jobs/c/remote-ngo-jobs", "label": "Impactpool (remote NGO)"}, {"url": "https://unjobs.org/skills/ict", "label": "UNjobs.org (ICT filter)"}], "filterNote": "Filter ReliefWeb/UNjobs by country = United States for any chance at a US-based salary. Field Service (GS) category roles are your best formal fit — see earlier conversation on the nationality restriction for Haiti-based posts specifically."}, {"num": 7, "id": "mdcs", "title": "Medical Device Cybersecurity / HTM", "sub": "Combines your Zeiss field service + BCS 365 security background — narrow niche, structural workforce shortage, low competition", "postings": [{"title": "BMET Cybersecurity Specialist", "company": "Sodexo (Healthcare Technology Management Division) — MA hospital clients", "meta": "Sodexo rotates this exact title across client hospitals nationally (had a Hyannis, MA / Boston-hospital posting) · check their careers page directly, not just aggregators", "url": "https://www.indeed.com/q-medical-device-cybersecurity-l-massachusetts-jobs.html", "desc": "Lead the collection of cybersecurity data in CMMS, conduct device risk assessments, manage vulnerability remediation/patching, and coordinate with hospital IT and device vendors. Your Zeiss change-control/audit-trail work and BCS 365 Sentinel/CrowdStrike/Qualys experience map directly onto this. <b style=\"color:var(--red)\">CySA+ not required</b> — Security+ plus hands-on device experience is enough to be competitive now."}], "snapshot": "Snapshot pulled Aug 20, 2026 — narrow niche; expect a handful of active MA postings at a time, not a high-volume lane. Also watch GE Healthcare, Philips, Siemens Healthineers, and TRIMEDX directly — the other major HTM/device-service contractors that staff this role.", "feeds": [{"url": "https://www.linkedin.com/jobs/search/?keywords=medical%20device%20cybersecurity&location=Massachusetts", "label": "LinkedIn"}, {"url": "https://www.indeed.com/q-BMET-cybersecurity-jobs.html", "label": "Indeed: BMET cybersecurity (national — rotates through MA)"}, {"url": "https://www.himss.org/jobs", "label": "HIMSS Job Mine"}, {"url": "https://www.ziprecruiter.com/candidate/search?search=medical+device+cybersecurity&location=Massachusetts", "label": "ZipRecruiter"}], "filterNote": "Try also: \"healthcare IoT security\", \"clinical engineering cybersecurity\". Widen location to New England if MA results are thin — this lane moves in bursts.", "companies": ["Sodexo (HTM Division)", "GE Healthcare", "Philips", "Siemens Healthineers", "TRIMEDX"]}, {"num": 8, "id": "bmet", "title": "BMET / Clinical Engineering", "sub": "CBET certification path — formalizes your Zeiss device work; 30+ BMET programs closed in 5 years, only ~400 grads/yr vs ~7,300 annual openings", "postings": [], "snapshot": "Link-only for now — no specific MA posting confirmed yet. Structural shortage means this is worth checking regularly even without a live hit.", "feeds": [{"url": "https://www.linkedin.com/jobs/search/?keywords=biomedical%20equipment%20technician&location=Massachusetts", "label": "LinkedIn"}, {"url": "https://www.indeed.com/q-biomedical-equipment-technician-l-massachusetts-jobs.html", "label": "Indeed"}, {"url": "https://www.aami.org/careers/job-board", "label": "AAMI Job Board"}, {"url": "https://www.ziprecruiter.com/candidate/search?search=BMET&location=Massachusetts", "label": "ZipRecruiter"}], "filterNote": "Lead with Zeiss CIRRUS OCT/HFA experience and FDA-regulated change-control work. Consider a BMET associate/certificate program (cuts CBET experience requirement from 4 years to 2)."}, {"num": 9, "id": "healthit", "title": "Healthcare IT / Epic Systems Analyst", "sub": "BLS: 15% growth 2024–2034 — \"much faster than average\"; median $107K, often employer-sponsored Epic cert", "postings": [], "snapshot": "Link-only for now — no specific MA posting confirmed yet.", "feeds": [{"url": "https://www.linkedin.com/jobs/search/?keywords=healthcare%20IT%20analyst&location=Massachusetts", "label": "LinkedIn"}, {"url": "https://www.indeed.com/q-healthcare-it-analyst-l-massachusetts-jobs.html", "label": "Indeed"}, {"url": "https://www.himss.org/jobs", "label": "HIMSS Job Mine"}, {"url": "https://www.ziprecruiter.com/candidate/search?search=Epic+analyst&location=Massachusetts", "label": "ZipRecruiter"}], "filterNote": "Employers frequently sponsor Epic certification after hire — don't screen yourself out for not having it yet."}, {"num": 10, "id": "cloudsec", "title": "Cloud Security Engineer", "sub": "Reactivates your Azure Fundamentals/AZ-500 background — highest ceiling of any lane ($130K–$225K)", "postings": [], "snapshot": "Link-only for now — no specific MA posting confirmed yet.", "feeds": [{"url": "https://www.linkedin.com/jobs/search/?keywords=cloud%20security%20engineer&location=Boston%2C%20Massachusetts", "label": "LinkedIn"}, {"url": "https://www.indeed.com/q-cloud-security-engineer-l-boston,-ma-jobs.html", "label": "Indeed"}, {"url": "https://jobs.isc2.org/", "label": "ISC2 Job Board"}, {"url": "https://www.ziprecruiter.com/candidate/search?search=cloud+security+engineer&location=Boston%2C+MA", "label": "ZipRecruiter"}], "filterNote": "Reactivate AZ-500 and finish CySA+ first — the credential pairing is what unlocks this lane's top end."}, {"num": 11, "id": "clinapp", "title": "Clinical Applications / Medical Device Specialist", "sub": "Closest lateral move from OCT field work — device fluency + client-facing training, not repair. $89K–$148K", "postings": [], "snapshot": "Link-only for now — no specific MA posting confirmed yet. Weakest fit of the new lanes if outbound sales is involved — screen postings for base-heavy vs. commission-heavy comp before applying.", "feeds": [{"url": "https://www.linkedin.com/jobs/search/?keywords=clinical%20applications%20specialist&location=Massachusetts", "label": "LinkedIn"}, {"url": "https://www.indeed.com/q-clinical-applications-specialist-l-massachusetts-jobs.html", "label": "Indeed"}, {"url": "https://www.ziprecruiter.com/candidate/search?search=clinical+specialist+medical+device&location=Massachusetts", "label": "ZipRecruiter"}], "filterNote": "Combines Clinical Applications Specialist and Medical Device Sales/Clinical Specialist — same buyer, same skill set, different comp structure per employer."}, {"num": 12, "id": "netqeng", "title": "Network Engineer", "sub": "Fastest to reactivate (CCNA refresh) — moderate ceiling ($90K–$110K), good fallback while pursuing higher-leverage lanes", "postings": [], "snapshot": "Link-only for now — no specific MA posting confirmed yet.", "feeds": [{"url": "https://www.linkedin.com/jobs/search/?keywords=network%20engineer&location=Massachusetts", "label": "LinkedIn"}, {"url": "https://www.indeed.com/q-network-engineer-l-massachusetts-jobs.html", "label": "Indeed"}, {"url": "https://www.ziprecruiter.com/candidate/search?search=network+engineer&location=Massachusetts", "label": "ZipRecruiter"}], "filterNote": "Refresh CCNA — shortest path back into a paying role while longer-lead lanes (Cloud Security, Healthcare IT) develop."}]
+  // ===== Network lanes (spec §4) =====
+  // A: Network Engineering · B: Network Operations / NOC · C: Network Infrastructure · D: Telecom & VoIP · E: Network Administration.
+  ;(function addNetworkLanes() {
+    const li = id => LANES.find(l => l.id === id);
+    const links = q => [
+      { url: `https://www.indeed.com/jobs?q=${encodeURIComponent(q)}&l=Massachusetts`, label: 'Indeed' },
+      { url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(q)}&location=Massachusetts`, label: 'LinkedIn' },
+      { url: `https://www.ziprecruiter.com/candidate/search?search=${encodeURIComponent(q)}&location=Massachusetts`, label: 'ZipRecruiter' },
+      { url: `https://www.dice.com/jobs?q=${encodeURIComponent(q)}&location=Massachusetts`, label: 'Dice' },
+    ];
+    Object.assign(li('netqeng'), { title: 'Network Engineering', sub: 'Priority 1 · Cisco routers and switches, VLANs, trunking, statewide NG911 network', snapshot: 'Live results only — searched statewide across Massachusetts.', feeds: links('network engineer'), filterNote: 'Searches: Network Engineer, Cisco / Infrastructure / Implementation / Operations / Enterprise / Support Network Engineer.' });
+    Object.assign(li('noc'), { title: 'Network Operations / NOC', sub: 'Priority 1 · 8 years NOC on the Massachusetts NG911 network, 200+ PSAPs, 99%+ SLA', filterNote: 'Searches: NOC Engineer (II/III/Senior), Network Operations Specialist/Analyst, Network Monitoring Engineer, Telecom Network Operations Engineer.' });
+    const add = (id, num, title, sub, q, note) => { if (!li(id)) LANES.push({ num, id, title, sub, postings: [], snapshot: 'Live results only — searched statewide across Massachusetts.', feeds: links(q), filterNote: note }); };
+    add('infra', 14, 'Network Infrastructure', 'Priority 2–3 · infrastructure operations, systems infrastructure, systems administration', 'infrastructure engineer', 'Searches: Infrastructure Engineer, IT / Systems / Network Infrastructure Engineer, Infrastructure Operations / Support Engineer, Systems Administrator.');
+    add('voip', 15, 'Telecom & VoIP', 'Priority 2 · VoIP network operations and 911 VoIP call data', 'VoIP engineer', 'Searches: VoIP Engineer, Voice Network Engineer, Unified Communications Engineer, Cisco Voice Engineer, Telecom / Telecommunications Engineer.');
+    add('netadmin', 16, 'Network Administration', 'Priority 2 · network administration across Cisco, Extreme and Fortinet gear', 'network administrator', 'Searches: Network Administrator (Senior, Systems, IT, Support).');
+  })();
 ;
 
   // ===== Oct 2026 additions: ophthalmic lane + New England target research =====
@@ -1171,14 +1220,30 @@
   const TODAY_ID = '__today__';
   const OUT_ID = '__outarea__';
   const CONTRACT_END_DEFAULT = '2027-03-30'; // Zeiss contract end (change in ☰ Advanced → Settings)
-  const TARGET_PAY_DEFAULT = 80000;           // pay target for ranking and "below target" tags
+  const PREFS = window.OpsProfile ? OpsProfile.DEFAULT_PREFS : { salaryMin: 85000, salaryMax: 105000, areaStates: 'MA', fieldArea: 'same', weights: { skills: 30, experience: 25, responsibilities: 20, location: 10, salary: 10, arrangement: 5 }, arrangements: ['onsite', 'hybrid'], employment: 'full_time', prefsVersion: 2 };
+  const TARGET_PAY_DEFAULT = PREFS.salaryMin; // pay target for ranking and "below target" tags (profile.js)
   const TARGETS_TOUCHED_KEY = 'targets-touched-v1';
   const INTEL_PREFS_KEY = 'intel-prefs-v1';
   // Board-wide settings managed from ☰ Advanced → Settings
   const BOARD_SETTINGS_KEY = 'board-settings-v1';
-  const BOARD_DEFAULTS = { stripMin: 22, stripN: 12, staleDays: 10, hideDegree: false, hideClearance: false, landing: '__today__', targetPay: 80000, areaStates: 'MA', fieldArea: 'NE' };
+  const BOARD_DEFAULTS = { stripMin: 22, stripN: 12, staleDays: 10, hideDegree: false, hideClearance: false, landing: '__today__',
+    targetPay: PREFS.salaryMin, targetPayMax: PREFS.salaryMax, areaStates: PREFS.areaStates, fieldArea: PREFS.fieldArea,
+    weights: { ...PREFS.weights }, arrangements: [...PREFS.arrangements], employment: PREFS.employment, allowRemote: true, prefsVersion: PREFS.prefsVersion };
   let boardSettings = { ...BOARD_DEFAULTS, ...((() => { try { return JSON.parse(localStorage.getItem(BOARD_SETTINGS_KEY) || '{}'); } catch (e) { return {}; } })()) };
-  function saveBoardSettings() { try { localStorage.setItem(BOARD_SETTINGS_KEY, JSON.stringify(boardSettings)); } catch (e) {} }
+  function saveBoardSettings() { try { localStorage.setItem(BOARD_SETTINGS_KEY, JSON.stringify(boardSettings)); } catch (e) { console.warn('settings not saved', e); } }
+  // One time (Dec 2026 spec): move to $85K–$105K, Massachusetts-only primary results. The old
+  // settings are kept in board-settings-backup-v1, and only values still at the OLD defaults change.
+  let prefsMigrated = false;
+  const savedPrefsVersion = (() => { try { return (JSON.parse(localStorage.getItem(BOARD_SETTINGS_KEY) || 'null') || {}).prefsVersion; } catch (e) { return undefined; } })();
+  const hadSavedSettings = (() => { try { return !!localStorage.getItem(BOARD_SETTINGS_KEY); } catch (e) { return false; } })();
+  if (hadSavedSettings && (savedPrefsVersion || 1) < 2) {
+    try { localStorage.setItem('board-settings-backup-v1', localStorage.getItem(BOARD_SETTINGS_KEY) || '{}'); } catch (e) {}
+    if (!boardSettings.targetPay || Number(boardSettings.targetPay) === 80000) boardSettings.targetPay = PREFS.salaryMin;
+    if (boardSettings.fieldArea === 'NE') boardSettings.fieldArea = PREFS.fieldArea;
+    boardSettings.targetPayMax = boardSettings.targetPayMax || PREFS.salaryMax;
+    boardSettings.weights = boardSettings.weights || { ...PREFS.weights };
+    boardSettings.prefsVersion = PREFS.prefsVersion; saveBoardSettings(); prefsMigrated = true;
+  }
   // One time: open on the new Today view even if an older landing choice was saved.
   try { if (!localStorage.getItem('today-landing-v1')) { boardSettings.landing = TODAY_ID; saveBoardSettings(); localStorage.setItem('today-landing-v1', '1'); } } catch (e) {}
   const DEGREE_REQ_RE = /\b(bachelor'?s?( degree)? (is )?required|requires a bachelor|must have a bachelor|b\.?s\.? (degree )?required)/i;
@@ -1309,29 +1374,66 @@
     return ((lo && hi && Math.abs(lo - hi) >= 1000) ? `${k(lo)}–${k(hi)}` : k(lo || hi)) + (j.salaryPredicted ? ' est.' : '');
   }
   function ageDays(j) { return j.created ? Math.max(0, Math.floor((Date.now() - new Date(j.created).getTime()) / 86400000)) : null; }
+  // ===== Ranking: the transparent matching engine (match.js, same code as the server) =====
+  // Score = Technical skills 30 · Experience 25 · Responsibilities 20 · Location 10 · Salary 10 ·
+  // Arrangement 5 (weights editable in ☰ Advanced → Settings). Ties: salary fit, then newest, then skills.
+  function matchPrefs() {
+    return { salaryMin: targetPay(), salaryMax: Number(boardSettings.targetPayMax) || PREFS.salaryMax, areaStates: boardSettings.areaStates || 'MA',
+      fieldArea: boardSettings.fieldArea || 'same', arrangements: boardSettings.arrangements || PREFS.arrangements, employment: boardSettings.employment || 'full_time',
+      allowRemote: boardSettings.allowRemote !== false, weights: boardSettings.weights || PREFS.weights, hourlyToAnnual: PREFS.hourlyToAnnual || 2080 };
+  }
+  const matchCache = new Map(); let matchCacheSig = '';
+  function matchOf(j) {
+    if (!window.OpsMatch) return null;
+    const sig = JSON.stringify(matchPrefs());
+    if (sig !== matchCacheSig) { matchCache.clear(); matchCacheSig = sig; }
+    const key = `${j.id}|${j.laneId}|${(j.fullText || '').length}`;
+    if (!matchCache.has(key)) matchCache.set(key, OpsMatch.score(j, matchPrefs()));
+    return matchCache.get(key);
+  }
   function rankJob(j) {
     const fit = j.fit || scoreFit(j);
-    let s = fit.score; const parts = [];
-    const wt = j.workType || 'onsite';
-    if (wt === 'remote') { s += 6; }
-    else if (j.miles !== null && j.miles !== undefined) {
-      const m = j.miles; s += m <= 15 ? 12 : m <= 30 ? 8 : m <= 50 ? 3 : m <= 80 ? -6 : -15;
-    }
+    const m = matchOf(j);
+    const parts = [];
     const pay = payOf(j);
-    if (pay) {
-      const below = pay < targetPay(), far = pay < targetPay() * 0.85;
-      if (!below) { s += j.salaryPredicted ? 4 : 8; parts.push({ t: shortPay(j), c: 'good' }); }
-      else { s -= j.salaryPredicted ? (far ? 8 : 3) : (far ? 15 : 6); parts.push({ t: `${shortPay(j)} · below ${targetPayLabel()}`, c: 'bad' }); }
-    } else parts.push({ t: 'pay not listed', c: '' });
+    if (pay) parts.push({ t: shortPay(j) + (pay < targetPay() ? ` · below ${targetPayLabel()}` : ''), c: pay < targetPay() ? 'bad' : 'good' });
+    else parts.push({ t: 'pay not listed', c: '' });
     const a = ageDays(j);
-    if (a !== null) {
-      s += a <= 3 ? 8 : a <= 7 ? 5 : a <= 14 ? 2 : a <= 21 ? -2 : a <= 30 ? -8 : -12; // older postings get far fewer callbacks
-      parts.push({ t: a === 0 ? 'posted today' : a === 1 ? 'posted yesterday' : `posted ${a} days ago`, c: a <= 3 ? 'good' : a > 21 ? 'bad' : '' });
-    }
-    if (j.lanes && j.lanes.size > 1) s += 3;
-    const score = Math.round(s);
-    const cls = score >= 50 ? 'strong' : score >= 35 ? 'good' : 'fair';
-    return { score, cls, label: cls === 'strong' ? 'Strong match' : cls === 'good' ? 'Good match' : 'Fair match', parts, fit };
+    if (a !== null) parts.push({ t: a === 0 ? 'posted today' : a === 1 ? 'posted yesterday' : `posted ${a} days ago`, c: a <= 3 ? 'good' : a > 21 ? 'bad' : '' });
+    if (j.status) parts.push({ t: j.status, c: /New|verified/.test(j.status) ? 'good' : /expired|unavailable/i.test(j.status) ? 'bad' : '' });
+    if (!m) return { score: fit.score, cls: 'fair', label: 'Fit ' + fit.score, parts, fit, m: null };
+    return { score: m.pct, cls: m.cls, label: `${m.pct}% · ${m.category}`, parts, fit, m };
+  }
+  // Default order (spec §7): match score, salary compatibility, newest, strongest technical skills.
+  function compareRank(x, y, sortBy) {
+    const sx = x.r || x.rank, sy = y.r || y.rank, jx = x.j || x, jy = y.j || y;
+    const pts = (r, k) => r.m ? (r.m.breakdown.find(b => b.key === k) || {}).points || 0 : 0;
+    const newest = () => new Date(jy.created || 0) - new Date(jx.created || 0);
+    if (sortBy === 'salary') return (payOf(jy) || 0) - (payOf(jx) || 0) || sy.score - sx.score;
+    if (sortBy === 'newest') return newest() || sy.score - sx.score;
+    if (sortBy === 'skills') return pts(sy, 'skills') - pts(sx, 'skills') || sy.score - sx.score;
+    return (sy.score - sx.score) || (pts(sy, 'salary') - pts(sx, 'salary')) || newest() || (pts(sy, 'skills') - pts(sx, 'skills'));
+  }
+  // "Why this score": the breakdown, matching skills and what's not confirmed. Collapsed by default.
+  function matchDetailsHtml(m, j) {
+    if (!m) return '';
+    const gaps = m.gaps.filter(g => g.kind !== 'duty');
+    const src = (j.sources || []).length > 1 ? `<div class="md-line"><b>Found on</b> ${(j.sources || []).map(x => `<a href="${escapeAttr(x.url)}" target="_blank">${escapeHtml(x.source)}</a>`).join(' · ')}</div>` : '';
+    return `<details class="match-details"><summary>Why ${m.pct}%?${m.eligible ? '' : ' · ' + escapeHtml(m.ineligibleReason || '')}</summary>
+      <table class="md-table">${m.breakdown.map(b => `<tr><td>${escapeHtml(b.label)}</td><td class="md-num">${b.points}/${b.weight}</td><td>${escapeHtml(b.why)}</td></tr>`).join('')}</table>
+      ${m.matched.verified.length ? `<div class="md-line"><b>Verified experience</b> ${escapeHtml(m.matched.verified.join(', '))}</div>` : ''}
+      ${m.matched.related.length ? `<div class="md-line"><b>Related experience</b> ${escapeHtml(m.matched.related.join(', '))}</div>` : ''}
+      ${gaps.length ? `<div class="md-line"><b>Missing or not confirmed</b> ${gaps.map(g => `${escapeHtml(g.label)} <span class="md-st">(${escapeHtml(g.status)}${g.required === true ? ', required' : g.required === false ? ', preferred' : ''})</span>`).join(' · ')}</div>` : ''}
+      ${m.concerns.length ? `<div class="md-line warn"><b>Concerns</b> ${escapeHtml(m.concerns.join(' · '))}</div>` : ''}
+      ${m.thin ? '<div class="md-line faint">Only a short snippet was available, so part of this score comes from the title.</div>' : ''}
+      ${src}
+      <div class="md-line faint">${j.firstSeen ? `First found ${new Date(j.firstSeen).toLocaleDateString()}` : ''}${j.lastChecked ? ` · last checked ${new Date(j.lastChecked).toLocaleDateString()}` : ''}${j.verify ? ` · link ${j.verify.status === 'ok' ? 'verified' : j.verify.status} ${new Date(j.verify.at).toLocaleDateString()}` : ''}</div>
+    </details>`;
+  }
+  function matchChips(m) {
+    if (!m) return '';
+    const gaps = m.gaps.filter(g => g.kind !== 'duty');
+    return `${m.matched.verified.slice(0, 3).map(x => `<span class="tq-chip good">✓ ${escapeHtml(x)}</span>`).join('')}${gaps.slice(0, 2).map(g => `<span class="tq-chip bad" title="${escapeAttr(g.status)}">? ${escapeHtml(g.label)}</span>`).join('')}`;
   }
   // ===== My area =====
   // On-site and hybrid jobs count only in your states (default Massachusetts). Field/travel roles
@@ -1342,7 +1444,11 @@
   function areaStates() { const v = boardSettings.areaStates || 'MA'; return v === 'NE' ? NE_STATES : v.split(','); }
   function areaCheck(j) {
     const wt = j.workType || 'onsite';
-    if (wt === 'remote') return { in: true };
+    if (wt === 'remote') {
+      if (boardSettings.allowRemote === false) return { in: false, reason: 'Remote (turned off in Settings)' };
+      if (j.loc && j.loc.remoteMA === 'no') return { in: false, reason: 'Remote, but not open to Massachusetts' };
+      return { in: true };
+    }
     if (j.locationConflict) return { in: false, reason: `Posting says ${j.locationConflict}` };
     const st = j.state;
     if (st) {
@@ -1394,9 +1500,10 @@
   function todayQueue() {
     const applied = appliedIds();
     return intelJobs(pooledLanes())
-      .filter(j => !applied[j.id] && !dismissedIds[j.id] && inArea(j) && passesWhere(j) && j.fit.score >= 15 && (ageDays(j) === null || ageDays(j) <= 45))
+      .filter(j => !applied[j.id] && !dismissedIds[j.id] && inArea(j) && passesWhere(j) && j.status !== 'Expired' && (ageDays(j) === null || ageDays(j) <= 45))
       .map(j => ({ j, r: rankJob(j) }))
-      .sort((a, b) => b.r.score - a.r.score || (new Date(b.j.created || 0) - new Date(a.j.created || 0)));
+      .filter(x => !x.r.m || (x.r.m.eligible && x.r.m.pct >= (Number(boardSettings.todayMinPct) || 50)))
+      .sort((a, b) => compareRank(a, b));
   }
 
   function renderOutOfArea(el) {
@@ -1462,18 +1569,16 @@
 
     const qItem = ({ j, r }) => `
       <div class="posting-card tq-item" data-tq="${escapeAttr(String(j.id))}">
-        <div class="tq-top"><span class="match ${r.cls}" title="Fit ${r.fit.score} with your skills, adjusted for distance, pay vs ${targetPayLabel()} and how new the posting is">${r.label}</span><span class="tq-lane">${escapeHtml(j.laneTitle || '')}${j.lanes && j.lanes.size > 1 ? ` +${j.lanes.size - 1}` : ''}</span>${newIds.has(String(j.id)) ? '<span class="tq-new">NEW</span>' : ''}</div>
+        <div class="tq-top"><span class="match ${r.cls}" title="Weighted match with your verified experience — open “Why” below for the breakdown">${r.label}</span><span class="tq-lane">${escapeHtml(j.laneTitle || '')}${j.lanes && j.lanes.size > 1 ? ` +${j.lanes.size - 1}` : ''}</span>${newIds.has(String(j.id)) ? '<span class="tq-new">NEW</span>' : ''}</div>
         <div class="posting-title">${escapeHtml(j.title)} ${workTypeBadge(j)}</div>
         <div class="posting-company">${escapeHtml(j.company || '')}${j.location ? ' — ' + escapeHtml(j.location) : ''}</div>
         <div class="tq-chips">${r.parts.map(p => `<span class="tq-chip ${p.c}">${escapeHtml(p.t)}</span>`).join('')}<span class="tq-chip">via ${escapeHtml((j.source || 'Adzuna').replace(/ \((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/, ' careers'))}</span></div>
-        ${r.fit.hits.length || r.fit.blockers.length ? `<div class="tq-why">${r.fit.hits.length ? 'Matches ' + escapeHtml(r.fit.hits.slice(0, 3).join(', ')) : ''}${r.fit.blockers.length ? ` · <span style="color:var(--amber)">watch: ${escapeHtml(r.fit.blockers.slice(0, 2).join(', '))}</span>` : ''}</div>` : ''}
+        ${r.m ? `<div class="tq-chips">${matchChips(r.m)}</div>${matchDetailsHtml(r.m, j)}` : (r.fit.hits.length || r.fit.blockers.length ? `<div class="tq-why">${r.fit.hits.length ? 'Matches ' + escapeHtml(r.fit.hits.slice(0, 3).join(', ')) : ''}${r.fit.blockers.length ? ` · <span style="color:var(--amber)">watch: ${escapeHtml(r.fit.blockers.slice(0, 2).join(', '))}</span>` : ''}</div>` : '')}
         <div class="posting-actions">
-          ${j.url ? `<a class="posting-apply" target="_blank" href="${escapeAttr(j.url)}" data-apply-id="${escapeAttr(String(j.id))}" data-apply-lane="${escapeAttr(j.laneId)}">View & Apply ↗</a>` : ''}
           ${resumeChip(j, j.laneId)}
-          <button class="prep-btn" data-prep-id="${escapeAttr(String(j.id))}" data-prep-lane="${escapeAttr(j.laneId)}">✨ Prep</button>
-          <button class="track-btn" data-tq-save="${escapeAttr(String(j.id))}" title="Keep it in ★ Starred and take it out of today's queue">${starredPostings[j.id] ? '★ Saved' : '☆ Later'}</button>
-          <button class="dismiss-btn" data-tq-skip="${escapeAttr(String(j.id))}" title="Not for me — hides it (restore in ☰ Advanced → Filtered out)">✕ Skip</button>
+          <button class="prep-btn" data-prep-id="${escapeAttr(String(j.id))}" data-prep-lane="${escapeAttr(j.laneId)}" title="Tailored bullets, cover note and screening answers">✨ Prep</button>
         </div>
+        ${jobActionsHtml(j)}
       </div>`;
     const shownQ = queue.filter(x => !starredPostings[x.j.id]).slice(0, todayShow);
     const restQ = queue.filter(x => !starredPostings[x.j.id]).length - shownQ.length;
@@ -1492,8 +1597,8 @@
         ${tk(replies, 'Replies', replies ? 'Interviews and offers' : 'Mark leads “Got a reply” here', replies ? 'good' : '')}
       </div>
       ${followHtml}
-      <h3 class="today-h">Apply queue <span>${queue.filter(x => !starredPostings[x.j.id]).length}</span></h3>
-      <div class="today-note">Best first: fit with your skills, then distance from ${escapeHtml(homeGeo.label)}, pay vs ${targetPayLabel()} and how new it is. Prep, apply or skip each one to work the list down.</div>
+      <h3 class="today-h">Today's best opportunities <span>${queue.filter(x => !starredPostings[x.j.id]).length}</span></h3>
+      <div class="today-note">Massachusetts jobs scoring ${Number(boardSettings.todayMinPct) || 50}%+ against your verified experience, best first (then pay vs ${targetPayLabel()}–$${Math.round((Number(boardSettings.targetPayMax) || PREFS.salaryMax) / 1000)}K, then newest). Open “Why” on any card for the breakdown.</div>
       ${!anyFetched ? '<div class="pane-empty">Loading live postings…</div>'
         : shownQ.length ? shownQ.map(qItem).join('') + (restQ > 0 ? `<button class="curated-collapse-btn" id="tqMore" style="margin-top:10px">Show ${Math.min(8, restQ)} more (${restQ} left)</button>` : '')
         : '<div class="pane-empty">Queue cleared. New postings land here after the next refresh, or open a lane to look wider.</div>'}`;
@@ -1516,6 +1621,35 @@
       renderMain();
     }));
     const more = el.querySelector('#tqMore'); if (more) more.addEventListener('click', () => { todayShow += 8; renderToday(el); });
+    el.insertAdjacentHTML('beforeend', todayExtrasHtml());
+    fillSavedStatuses(el);
+  }
+
+  // ===== Today: Recently discovered · Saved jobs · Source health (spec §13) =====
+  function todayExtrasHtml() {
+    const recent = intelJobs(pooledLanes())
+      .filter(j => j.firstSeen && Date.now() - j.firstSeen < 3 * 86400000 && inArea(j) && !dismissedIds[j.id])
+      .map(j => ({ j, r: rankJob(j) })).filter(x => !x.r.m || x.r.m.eligible)
+      .sort((a, b) => b.j.firstSeen - a.j.firstSeen || compareRank(a, b)).slice(0, 10);
+    const saved = Object.values(starredPostings);
+    const q = (lastHealth && lastHealth.quality) || [];
+    const row = (x) => `<tr><td><a href="${escapeAttr(x.j.url || '#')}" target="_blank" rel="noopener">${escapeHtml(x.j.title)}</a><br><span class="adv-note">${escapeHtml(companyName(x.j))}${x.j.loc && x.j.loc.city ? ' · ' + escapeHtml(x.j.loc.city) : ''}</span></td><td><span class="match ${x.r.cls}">${escapeHtml(x.r.label)}</span></td><td class="adv-note">${escapeHtml(new Date(x.j.firstSeen).toLocaleDateString())}</td></tr>`;
+    return `
+      <h3 class="today-h">Recently discovered <span>${recent.length}</span></h3>
+      ${recent.length ? `<table class="sq-table"><tr><th>Job</th><th>Match</th><th>Found</th></tr>${recent.map(row).join('')}</table>` : '<div class="pane-empty">Nothing new in the last 3 days yet.</div>'}
+      <h3 class="today-h">Saved jobs <span>${saved.length}</span></h3>
+      ${saved.length ? `<table class="sq-table" id="savedTable"><tr><th>Job</th><th>Status</th><th></th></tr>${saved.map(p => `<tr><td>${p.url ? `<a href="${escapeAttr(p.url)}" target="_blank" rel="noopener">${escapeHtml(p.title)}</a>` : escapeHtml(p.title)}<br><span class="adv-note">${escapeHtml(String(p.company || '').split(' — ')[0])}</span></td><td class="adv-note" data-saved-status="${escapeAttr(String(p.id))}">…</td><td><button class="kit-copy" data-ja="notes" data-ja-id="${escapeAttr(String(p.id))}">📝</button></td></tr>`).join('')}</table>` : '<div class="pane-empty">Star a job to keep it here.</div>'}
+      <h3 class="today-h">Search source health <span>${q.length}</span></h3>
+      ${q.length ? `<table class="sq-table"><tr><th>Source</th><th>Jobs</th><th>Dup %</th><th>With pay</th><th>Broken links</th><th>Last success</th><th>Runs (30 d)</th></tr>${q.map(x => `<tr><td>${escapeHtml(x.source)}</td><td>${x.jobsReturned}</td><td>${x.duplicatePct}%</td><td>${x.salaryPct}%</td><td>${x.brokenPct == null ? '—' : x.brokenPct + '% of ' + x.linksChecked}</td><td class="${x.stale ? 'adv-note' : ''}" style="${x.stale ? 'color:var(--amber)' : ''}">${x.lastSuccess ? escapeHtml(new Date(x.lastSuccess).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : '—'}</td><td>${x.successfulRuns}</td></tr>`).join('')}</table><p class="adv-note">Dup % = share of that source's postings another source also found. Broken links count only the links you checked.</p>` : '<div class="pane-empty">Source stats appear after the first search.</div>'}`;
+  }
+  // Saved jobs that left the board still get a status from the server's catalog.
+  async function fillSavedStatuses(el) {
+    const cells = [...el.querySelectorAll('[data-saved-status]')]; if (!cells.length) return;
+    const onBoard = {}; Object.values(liveData).forEach(l => (l.jobs || []).forEach(j => { onBoard[j.id] = j.status || 'Active'; }));
+    let srv = {};
+    const missing = cells.map(c => c.getAttribute('data-saved-status')).filter(id => !onBoard[id]);
+    if (missing.length) { try { const r = await fetch('/api/catalog/status?ids=' + encodeURIComponent(missing.join(','))); if (r.ok) srv = (await r.json()).jobs || {}; } catch (e) {} }
+    cells.forEach(c => { const id = c.getAttribute('data-saved-status'); c.textContent = onBoard[id] || (srv[id] ? `${srv[id].status} · last listed ${new Date(srv[id].lastListed || srv[id].lastChecked).toLocaleDateString()}` : 'Not on the board now (status unknown)'); });
   }
 
   // ===== Lane priorities =====
@@ -1524,9 +1658,9 @@
   // refreshes them once a day instead of every 6 h) and are one click away in the left rail.
   // Your choices are saved in this browser; the defaults below apply anywhere else.
   const LANE_TIERS_KEY = 'lane-tiers-v1', INCLUDE_LOWER_KEY = 'include-lower-v1', LOWER_OPEN_KEY = 'lower-open-v1';
-  const DEFAULT_TOP_LANES = ['field', 'noc', 'desktop', 'bmet'];
+  const DEFAULT_TOP_LANES = (window.OpsProfile ? OpsProfile.DEFAULT_PREFS.topLanes : ['netqeng', 'noc', 'infra', 'voip', 'netadmin']);
   // Display order: top lanes by how fast they can turn into an offer, then lower lanes by fit.
-  const LANE_ORDER = ['field', 'noc', 'desktop', 'bmet', 'cyber', 'netqeng', 'mdcs', 'e911', 'ophth', 'healthit', 'cloudsec', 'clinapp', 'ngo'];
+  const LANE_ORDER = ['netqeng', 'noc', 'infra', 'voip', 'netadmin', 'e911', 'field', 'cyber', 'desktop', 'bmet', 'mdcs', 'ophth', 'healthit', 'cloudsec', 'clinapp', 'ngo'];
   let laneTiers = loadJSON(LANE_TIERS_KEY, {});
   function isTopLane(id) { return laneTiers[id] ? laneTiers[id] === 'top' : DEFAULT_TOP_LANES.includes(id); }
   function laneRank(l) { const i = LANE_ORDER.indexOf(l.id); return i < 0 ? 100 + (l.num || 0) : i; }
@@ -1552,7 +1686,9 @@
       d.jobs.forEach(raw => {
         const j = normalizeJob(raw, l.id);
         if ((filters.hideIrrelevant && isIrrelevantRole(j.title)) || (!filters.showDismissed && dismissedIds[j.id]) || (filters.hideSenior && isSeniorRole(j.title)) || hiddenBySetting(j)) return;
-        const k = dedupeKey(j);
+        // Server records are already one per opening: match by id only, so two openings with the
+        // same title and employer are never folded together. Old snapshot data falls back to the key.
+        const k = j.dupKey ? 'id:' + j.id : dedupeKey(j);
         const hit = byId.get('id:' + j.id) || byId.get(k);
         if (hit) { hit.lanes.add(l.id); return; }
         j.lanes = new Set([l.id]);
@@ -2827,6 +2963,14 @@
       miles: (j.workType === 'remote') ? null : milesFromHome(j.lat, j.lon),
       laneId,
       laneTitle: lane ? lane.title.split(' / ')[0].split(' (')[0] : laneId,
+      // Catalog (server): one record per opening, every source, freshness
+      sources: j.sources || [{ source: j.source || 'Adzuna', url: j.url, id: String(j.id) }],
+      serverLanes: j.lanes || null,
+      dupKey: j.dupKey || null,
+      firstSeen: j.firstSeen || null, lastChecked: j.lastChecked || null,
+      status: j.status || null, verify: j.verify || null,
+      loc: j.loc || null,
+      contractTime: j.contractTime || null,
     };
   }
 
@@ -3452,6 +3596,7 @@
   // Staffing agencies frequently post the same role several times with slightly
   // different titles/salaries. Group them so one entry represents the cluster.
   function dedupeKey(job) {
+    if (job.dupKey) return job.dupKey; // server catalog: company + title + city (different cities stay separate)
     // Normalize company so "ThermoFisher Scientific", "Thermo Fisher Scientific Inc." and
     // "GE Healthcare" / "GE HealthCare" count as the same employer across sources.
     const company = (job.company || '').toLowerCase().split('—')[0]
@@ -3614,6 +3759,22 @@
     el.style.color = ok ? 'var(--green)' : 'var(--text-faint)';
   }
 
+  // The server now keeps one record per opening. A job you starred, dismissed or logged under
+  // another source's id (e.g. the Adzuna copy) is carried over to the record's id. Old keys stay.
+  function migrateAliasIds(jobsByLane) {
+    const applied = loadJSON(APPLIED_KEY, {});
+    let changed = { star: false, dis: false, app: false };
+    Object.values(jobsByLane).forEach(list => (list || []).forEach(j => (j.sources || []).forEach(src => {
+      const a = String(src.id); if (a === String(j.id)) return;
+      if (starredPostings[a] && !starredPostings[j.id]) { starredPostings[j.id] = { ...starredPostings[a], id: j.id }; changed.star = true; }
+      if (dismissedIds[a] && !dismissedIds[j.id]) { dismissedIds[j.id] = dismissedIds[a]; changed.dis = true; }
+      if (applied[a] && !applied[j.id]) { applied[j.id] = applied[a]; changed.app = true; }
+    })));
+    if (changed.star) persistStarred();
+    if (changed.dis) persistDismissed();
+    if (changed.app) saveJSON(APPLIED_KEY, applied);
+  }
+
   async function fetchLivePostings() {
     setApiStatus('Fetching…', false);
     try {
@@ -3645,6 +3806,7 @@
         jobsByLane[laneKey] = laneResult.jobs || [];
         total += (laneResult.jobs || []).length;
       });
+      migrateAliasIds(jobsByLane);
       computeNewSinceLastVisit(jobsByLane);
       fetchTargetJobs(true).then(() => { renderNav(); if (activeLane === TARGETS_ID) renderMain(); });
       lastFetchedTotal = total;
@@ -3659,10 +3821,125 @@
   }
 
   // Red/amber banner when postings are old or a source is failing, so stale data can't hide.
+
+  // ===== Backup, restore, CSV (spec §11) =====
+  const BACKUP_META_KEY = 'backup-meta-v1';
+  function backupMeta() { return loadJSON(BACKUP_META_KEY, {}); }
+  function backupInfoText() {
+    const m = backupMeta();
+    return `Last backup file: ${m.lastFile ? new Date(m.lastFile).toLocaleString() : 'never'} · Last automatic snapshot: ${m.lastSnapshot ? new Date(m.lastSnapshot).toLocaleString() : 'none yet'} (kept in this browser, last 7).`;
+  }
+  async function collectBackup() {
+    const local = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!/^idb-fallback-backups/.test(k)) local[k] = localStorage.getItem(k); } } catch (e) {}
+    const idb = {};
+    for (const st of JobDB.STORES.filter(x => x !== 'backups')) { try { idb[st] = await JobDB.all(st); } catch (e) { idb[st] = []; } }
+    return { app: 'ops-board', format: 2, exportedAt: new Date().toISOString(), data: local, idb };
+  }
+  async function downloadBackup() {
+    try {
+      const b = await collectBackup();
+      const blob = new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ops-board-backup-${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); a.remove();
+      const m = backupMeta(); m.lastFile = Date.now(); saveJSON(BACKUP_META_KEY, m); renderOpsStatus();
+      showToast('Backup downloaded');
+    } catch (e) { showToast('Backup failed: ' + e.message); }
+  }
+  async function snapshotNow(reason) {
+    const b = await collectBackup(); b.reason = reason || 'automatic';
+    await JobDB.put('backups', b.exportedAt, b);
+    const list = (await JobDB.all('backups')).sort((x, y) => String(y.key).localeCompare(String(x.key)));
+    for (const old of list.slice(7)) await JobDB.del('backups', old.key);
+    const m = backupMeta(); m.lastSnapshot = Date.now(); saveJSON(BACKUP_META_KEY, m);
+    return b.exportedAt;
+  }
+  // One automatic snapshot a day, in the browser database (does not leave this computer).
+  async function autoSnapshot() {
+    const m = backupMeta();
+    if (m.lastSnapshot && Date.now() - m.lastSnapshot < 86400000) return;
+    try { await snapshotNow('automatic'); renderOpsStatus(); } catch (e) { console.warn('snapshot failed', e); }
+  }
+  async function restoreBackup(parsed, msg) {
+    if (!parsed || parsed.app !== 'ops-board' || typeof parsed.data !== 'object') throw new Error('That file is not an Ops Board backup.');
+    const nLocal = Object.keys(parsed.data).length, nIdb = Object.values(parsed.idb || {}).reduce((a, x) => a + (x || []).length, 0);
+    const leadsIn = (() => { try { return JSON.parse(parsed.data[LEADS_KEY] || '[]').length; } catch (e) { return '?'; } })();
+    if (!confirm(`Restore the backup from ${String(parsed.exportedAt).slice(0, 16).replace('T', ' ')}?\n\n${leadsIn} pipeline items, ${nLocal} settings/lists${nIdb ? `, ${nIdb} notes/analyses/saved jobs` : ''}.\n\nItems in the backup replace the same items here. Items that exist only here are kept. A snapshot of your current data is saved first, so you can undo this from ☰ Advanced → Data.`)) { msg.textContent = 'Restore cancelled.'; return; }
+    await snapshotNow('before restore');
+    Object.entries(parsed.data).forEach(([k, v]) => { try { localStorage.setItem(k, v); } catch (e) {} });
+    for (const [st, rows] of Object.entries(parsed.idb || {})) if (JobDB.STORES.includes(st) && st !== 'backups') for (const r of rows || []) { try { await JobDB.put(st, r.key, r.value); } catch (e) {} }
+    msg.style.color = ''; msg.textContent = `Restored ${nLocal + nIdb} items from ${String(parsed.exportedAt).slice(0, 10)}. Reloading…`;
+    setTimeout(() => location.reload(), 900);
+  }
+  async function renderSnapshots(el) {
+    if (!el) return;
+    let list = []; try { list = (await JobDB.all('backups')).sort((x, y) => String(y.key).localeCompare(String(x.key))); } catch (e) {}
+    el.innerHTML = list.length ? `<h3 style="margin-top:14px">Snapshots in this browser</h3>${list.map(r => `<div class="kit-row"><span class="adv-note">${escapeHtml(new Date(r.key).toLocaleString())} · ${escapeHtml(r.value.reason || 'automatic')}</span><button class="kit-copy" data-snap="${escapeAttr(r.key)}">Restore</button></div>`).join('')}<div class="kit-row"><button class="kit-copy" id="snapNow">Take a snapshot now</button></div>` : '<div class="kit-row"><button class="kit-copy" id="snapNow">Take a snapshot now</button></div>';
+    el.querySelectorAll('[data-snap]').forEach(b => b.addEventListener('click', async () => { const r = list.find(x => x.key === b.getAttribute('data-snap')); if (r) restoreBackup(r.value, document.getElementById('advImportMsg')); }));
+    const n = el.querySelector('#snapNow'); if (n) n.addEventListener('click', async () => { await snapshotNow('manual'); showToast('Snapshot saved'); renderSnapshots(el); const i = document.getElementById('advBackupInfo'); if (i) i.textContent = backupInfoText(); renderOpsStatus(); });
+  }
+  function csvCell(v) { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }
+  // Job records: everything on the board now + anything starred, saved, noted or analyzed.
+  async function exportJobsCsv() {
+    const rows = new Map();
+    intelJobs(orderedLanes()).forEach(j => { const r = rankJob(j); rows.set(String(j.id), { ...jobSnapshot({ ...j, rank: r }), lanes: [...j.lanes].join(' '), onBoard: 'yes' }); });
+    try { (await JobDB.all('jobs')).forEach(r => { if (!rows.has(String(r.key))) rows.set(String(r.key), { ...r.value, onBoard: 'no' }); }); } catch (e) {}
+    const applied = appliedIds();
+    const head = ['id', 'title', 'company', 'location', 'url', 'matchPct', 'matchCategory', 'status', 'salaryMin', 'salaryMax', 'salaryPredicted', 'workType', 'created', 'lanes', 'sources', 'starred', 'applied', 'note', 'onBoard'];
+    const lines = [head.join(',')].concat([...rows.values()].map(r => [r.id, r.title, r.company, r.location, r.url, r.matchPct, r.matchCategory, r.status, r.salaryMin, r.salaryMax, r.salaryPredicted ? 'estimate' : '', r.workType, r.created, r.lanes || r.laneId, (r.sources || []).map(x => x.source).join(' | '), starredPostings[r.id] ? 'yes' : '', applied[r.id] || '', (notesCache[r.id] || {}).text || '', r.onBoard].map(csvCell).join(',')));
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ops-board-jobs-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove();
+    showToast(`Exported ${rows.size} job records`);
+  }
+
+  // ===== Status strip (spec §13): search, sources, duplicates, AI, backup =====
+  let lastHealth = null, searchRunning = false, aiPending = 0;
+  function renderOpsStatus() {
+    const el = document.getElementById('opsStatus'); if (!el) return;
+    const h = lastHealth || {};
+    const cat = h.catalog || {};
+    const q = h.quality || [];
+    const failing = [...(h.feeds || []).filter(f => f.error).map(f => f.label), ...(h.adzuna && h.adzuna.lastError ? ['Adzuna'] : [])];
+    const lastOk = Math.max(h.adzuna && h.adzuna.lastOkAt || 0, ...(h.feeds || []).map(f => f.okAt || 0)) || null;
+    const bm = backupMeta(); const lastB = Math.max(bm.lastFile || 0, bm.lastSnapshot || 0) || null;
+    el.innerHTML = [
+      searchRunning ? '<span class="warn">● Searching…</span>' : '<span class="ok">● Idle</span>',
+      `Last successful search <b>${lastOk ? new Date(lastOk).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'}</b>`,
+      `<span class="${failing.length ? 'bad' : ''}">Source failures <b>${failing.length}</b>${failing.length ? ' (' + escapeHtml(failing.slice(0, 3).join(', ')) + ')' : ''}</span>`,
+      `Jobs discovered <b>${cat.unique != null ? cat.unique : '—'}</b>`,
+      `Duplicates removed <b>${cat.duplicatesRemoved != null ? cat.duplicatesRemoved : '—'}</b>`,
+      `AI analysis pending <b>${aiPending}</b>`,
+      `<span class="${!lastB || Date.now() - lastB > 7 * 86400000 ? 'warn' : ''}">Backup <b>${lastB ? new Date(lastB).toLocaleDateString() : 'never'}</b></span>`,
+    ].join('');
+  }
+  async function refreshHealthStatus() { try { const r = await fetch('/api/health'); if (r.ok) lastHealth = await r.json(); } catch (e) {} renderOpsStatus(); }
+  // Count AI calls in flight for the strip.
+  (function trackAi() {
+    const orig = window.fetch.bind(window);
+    window.fetch = (url, opts) => {
+      const u = typeof url === 'string' ? url : (url && url.url) || '';
+      const isAi = /\/api\/(analyze|prep|scout)/.test(u);
+      const isSearch = /\/api\/jobs\/all/.test(u);
+      const headers = new Headers((opts && opts.headers) || {});
+      const tok = loadJSON('ops-token-v1', '');
+      if (tok && u.startsWith('/api/')) headers.set('x-ops-token', tok);
+      if (isAi) { aiPending++; renderOpsStatus(); }
+      if (isSearch) { searchRunning = true; renderOpsStatus(); }
+      return orig(url, { ...(opts || {}), headers }).then(async res => {
+        if (res.status === 401 && u.startsWith('/api/')) {
+          const body = await res.clone().json().catch(() => ({}));
+          if (body.needToken) { const t = prompt('This board needs its access token (OPS_ACCESS_TOKEN in Railway). It is saved in this browser only.'); if (t) { saveJSON('ops-token-v1', t.trim()); showToast('Token saved — try again'); } }
+        }
+        return res;
+      }).finally(() => {
+        if (isAi) { aiPending = Math.max(0, aiPending - 1); renderOpsStatus(); }
+        if (isSearch) { searchRunning = false; setTimeout(refreshHealthStatus, 500); }
+      });
+    };
+  })();
   async function renderHealthBanner() {
     const el = document.getElementById('healthBanner');
     let h = null;
     try { const r = await fetch('/api/health'); if (r.ok) h = await r.json(); } catch (e) {}
+    if (h) { lastHealth = h; renderOpsStatus(); }
     if (!h) { el.hidden = true; return; }
     const daysOld = h.newestPosting ? Math.floor((Date.now() - h.newestPosting) / 86400000) : null;
     const problems = [];
@@ -3707,7 +3984,9 @@
   // Deferred one tick: the This Week storage keys are declared further down
   // this script, so calling loadWeekState() here hit them before they existed
   // and starred postings silently loaded as empty on every page load.
-  setTimeout(() => { loadWeekState(); renderWeekStrip(); fetchLivePostings(); }, 0);
+  setTimeout(() => { loadWeekState(); renderOpsStatus(); loadLocalIndexes().then(() => renderWeekStrip()); setTimeout(autoSnapshot, 4000); renderWeekStrip(); fetchLivePostings();
+    if (prefsMigrated) showToast(`Search updated to your spec: $${Math.round(boardSettings.targetPay / 1000)}K–$${Math.round(boardSettings.targetPayMax / 1000)}K, Massachusetts statewide, network lanes first. Old settings saved as a backup.`);
+  }, 0);
 
   // ===== Action bar =====
   const PRIMARY_SEARCHES = [
@@ -3784,12 +4063,19 @@
     return l ? l.title.split(' / ')[0].split(' (')[0] : id;
   }
   async function loadLeads() {
+    let broken = false;
     try { const raw = localStorage.getItem(LEADS_KEY); leads = raw ? JSON.parse(raw) : []; }
-    catch (e) { leads = []; }
+    catch (e) { leads = []; broken = true; }
+    // localStorage lost or corrupted but the IndexedDB mirror has the pipeline: restore it (never the other way).
+    if (!leads.length) {
+      try { const m = await JobDB.get('pipeline', 'leads'); if (m && Array.isArray(m.leads) && m.leads.length) { leads = m.leads; if (!broken) localStorage.setItem(LEADS_KEY, JSON.stringify(leads)); setTimeout(() => showToast(`Restored ${leads.length} pipeline items from the browser database copy (${new Date(m.at).toLocaleDateString()})`), 500); } } catch (e) {}
+    }
     renderLeads();
   }
   async function persistLeads() {
-    try { localStorage.setItem(LEADS_KEY, JSON.stringify(leads)); } catch (e) {}
+    try { localStorage.setItem(LEADS_KEY, JSON.stringify(leads)); }
+    catch (e) { showToast('Could not save your pipeline (browser storage full?) — export a backup in ☰ Advanced → Data'); }
+    try { await JobDB.put('pipeline', 'leads', { at: new Date().toISOString(), leads }); } catch (e) {}
   }
   function daysSince(iso) {
     if (!iso) return null;
@@ -4063,6 +4349,190 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
   document.getElementById('prepCloseBtn').addEventListener('click', () => { document.getElementById('prepBackdrop').hidden = true; });
   document.getElementById('prepBackdrop').addEventListener('click', e => { if (e.target.id === 'prepBackdrop') e.currentTarget.hidden = true; });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('prepBackdrop').hidden = true; });
+
+
+  // ===================================================================
+  // ===== Local job store (IndexedDB) — spec §11 =====
+  // localStorage keeps settings, filters and small lists (as before). IndexedDB keeps the bigger
+  // records: AI analyses, notes, saved-job snapshots, a mirror of the pipeline and automatic
+  // backup snapshots. If IndexedDB isn't available (private mode, blocked), it falls back to
+  // localStorage and says so once.
+  // ===================================================================
+  const JobDB = (() => {
+    const STORES = ['analyses', 'notes', 'jobs', 'pipeline', 'backups', 'meta'];
+    let dbp = null, warned = false;
+    const fbKey = st => `idb-fallback-${st}-v1`;
+    function warn(e) { if (!warned) { warned = true; console.warn('IndexedDB unavailable, using localStorage', e); setTimeout(() => showToast('Browser database unavailable — saving notes and analyses in local storage instead'), 0); } }
+    function open() {
+      if (dbp) return dbp;
+      dbp = new Promise((res, rej) => {
+        if (!('indexedDB' in window)) return rej(new Error('no indexedDB'));
+        const r = indexedDB.open('opsboard', 1);
+        r.onupgradeneeded = () => STORES.forEach(n => { if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); });
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('blocked'));
+      }).catch(e => { warn(e); return null; });
+      return dbp;
+    }
+    const fb = st => { try { return JSON.parse(localStorage.getItem(fbKey(st)) || '{}'); } catch (e) { return {}; } };
+    const fbSave = (st, o) => { try { localStorage.setItem(fbKey(st), JSON.stringify(o)); } catch (e) { showToast('Storage is full — export a backup in ☰ Advanced → Data'); throw e; } };
+    function req(db, st, mode, fn) {
+      return new Promise((res, rej) => { const tx = db.transaction(st, mode); const r = fn(tx.objectStore(st)); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
+    }
+    async function get(st, k) { const db = await open(); if (!db) return fb(st)[k]; return req(db, st, 'readonly', s => s.get(k)); }
+    async function put(st, k, v) {
+      const db = await open();
+      if (!db) { const o = fb(st); o[k] = v; fbSave(st, o); return; }
+      try { await req(db, st, 'readwrite', s => s.put(v, k)); }
+      catch (e) { showToast(`Could not save (${e && e.name === 'QuotaExceededError' ? 'storage full' : 'storage error'}) — export a backup`); throw e; }
+    }
+    async function del(st, k) { const db = await open(); if (!db) { const o = fb(st); delete o[k]; fbSave(st, o); return; } return req(db, st, 'readwrite', s => s.delete(k)); }
+    async function all(st) {
+      const db = await open();
+      if (!db) return Object.entries(fb(st)).map(([key, value]) => ({ key, value }));
+      return new Promise((res, rej) => {
+        const out = []; const tx = db.transaction(st, 'readonly'); const c = tx.objectStore(st).openCursor();
+        c.onsuccess = () => { const cur = c.result; if (cur) { out.push({ key: cur.key, value: cur.value }); cur.continue(); } };
+        tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error);
+      });
+    }
+    async function clear(st) { const db = await open(); if (!db) { fbSave(st, {}); return; } return req(db, st, 'readwrite', s => s.clear()); }
+    return { get, put, del, all, clear, STORES, usingFallback: () => open().then(db => !db) };
+  })();
+  // Snapshot of a job, kept so saved/analyzed jobs stay readable after they leave the board.
+  function jobSnapshot(j) {
+    const m = j.rank && j.rank.m ? j.rank.m : matchOf(j);
+    return { id: String(j.id), title: j.title, company: companyName(j), location: j.listedLocation || '', url: j.url, laneId: j.laneId,
+      salaryMin: j.rawSalaryMin || null, salaryMax: j.rawSalaryMax || null, salaryPredicted: !!j.salaryPredicted, workType: j.workType,
+      created: j.created || null, status: j.status || null, sources: j.sources || [], matchPct: m ? m.pct : null, matchCategory: m ? m.category : null, savedAt: new Date().toISOString() };
+  }
+  function rememberJob(j) { if (j && j.id) JobDB.put('jobs', String(j.id), jobSnapshot(j)).catch(() => {}); }
+
+  // ===== Card actions (Top Fit, Today) =====
+  const jobIndex = new Map(); // id → normalized job (for action handlers)
+  let notesCache = {}; let analysesIdx = {};
+  async function loadLocalIndexes() {
+    try { (await JobDB.all('notes')).forEach(r => { notesCache[r.key] = r.value; }); } catch (e) {}
+    try { (await JobDB.all('analyses')).forEach(r => { analysesIdx[r.key] = { at: r.value.at, category: r.value.analysis && r.value.analysis.category }; }); } catch (e) {}
+  }
+  function jobActionsHtml(j) {
+    jobIndex.set(String(j.id), j);
+    const id = escapeAttr(String(j.id));
+    const lead = leads.find(l => (l.jobId && String(l.jobId) === String(j.id)) || (j.url && l.url === j.url));
+    const applied = appliedIds()[j.id];
+    const ana = analysesIdx[j.id];
+    return `<div class="job-actions">
+      ${j.url ? `<a class="primary" target="_blank" rel="noopener" href="${escapeAttr(j.url)}" data-apply-id="${id}" data-apply-lane="${escapeAttr(j.laneId)}">Open application ↗</a>` : ''}
+      <button data-ja="view" data-ja-id="${id}" title="Open its lane">View job</button>
+      <button data-ja="star" data-ja-id="${id}" class="${starredPostings[j.id] ? 'on' : ''}">${starredPostings[j.id] ? '★ Starred' : '☆ Star'}</button>
+      <button data-ja="save" data-ja-id="${id}" class="${lead ? 'on' : ''}" title="Add to your application pipeline (no duplicates)">${lead ? `✓ In pipeline (${escapeHtml(lead.status)})` : '+ Save'}</button>
+      ${applied ? `<button class="on" disabled>✓ Applied ${escapeHtml(new Date(applied).toLocaleDateString())}</button>` : `<button data-ja="applied" data-ja-id="${id}">Mark applied</button>`}
+      <button data-ja="notes" data-ja-id="${id}" class="${notesCache[j.id] && notesCache[j.id].text ? 'on' : ''}">📝 Notes</button>
+      <button data-ja="ai" data-ja-id="${id}" class="${ana ? 'on' : ''}" title="AI fit analysis against your verified profile (about $0.003)">${ana ? '✨ Analysis' : '✨ Analyze'}</button>
+      <button data-ja="verify" data-ja-id="${id}" title="Check the application link is still live">🔗 Check link</button>
+      <button data-ja="dismiss" data-ja-id="${id}">✕ Dismiss</button>
+    </div>`;
+  }
+  function saveToPipeline(j) {
+    const existing = leads.findIndex(l => (l.jobId && String(l.jobId) === String(j.id)) || (j.url && l.url === j.url));
+    if (existing >= 0) { showToast(`Already in your pipeline as “${leads[existing].status}”`); return; }
+    const now = new Date().toISOString();
+    leads.unshift({ title: j.title, company: j.company, url: j.url, lane: j.laneId, resumeVersion: resumeForJob(j, j.laneId), status: 'New', dateAdded: now, lastStatusChange: now, jobId: String(j.id), history: [{ s: 'New', at: now }] });
+    persistLeads(); renderLeads(0); rememberJob(j); showToast('Saved to your pipeline');
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-ja]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const id = b.getAttribute('data-ja-id'), act = b.getAttribute('data-ja');
+    const j = jobIndex.get(id) || (() => { const f = findLiveJob(id); return f ? normalizeJob(f.raw, f.laneId) : null; })();
+    if (!j) { showToast('That job is no longer on the board'); return; }
+    if (act === 'view') selectLane(j.laneId);
+    else if (act === 'star') { toggleStar({ id: j.id, title: j.title, company: j.company, url: j.url, meta: j.meta, laneId: j.laneId, laneTitle: j.laneTitle, fit: (matchOf(j) || {}).pct }); rememberJob(j); }
+    else if (act === 'save') saveToPipeline(j);
+    else if (act === 'applied') { logApplied({ id: j.id, title: j.title, company: companyName(j), location: j.listedLocation, url: j.url, text: j.fullText }, j.laneId); rememberJob(j); renderWeekStrip(); renderMain(); }
+    else if (act === 'dismiss') toggleDismiss(j.id);
+    else if (act === 'notes') openAnalysis(j, 'notes');
+    else if (act === 'ai') openAnalysis(j, 'ai');
+    else if (act === 'verify') {
+      b.disabled = true; b.textContent = 'Checking…';
+      try {
+        const r = await fetch('/api/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: String(j.id) }) });
+        const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Check failed');
+        Object.values(liveData).forEach(l => (l.jobs || []).forEach(x => { if (String(x.id) === String(j.id)) { x.verify = d.verify; x.status = d.status; } }));
+        showToast(d.verify.status === 'ok' ? 'Link works — posting looks open' : d.verify.status === 'expired' ? 'Posting looks closed' : `Link not reachable (${d.verify.code || d.verify.note || 'error'})`);
+        renderWeekStrip(); if (activeLane === TODAY_ID) renderMain();
+      } catch (err) { showToast(err.message); b.disabled = false; b.textContent = '🔗 Check link'; }
+    }
+  });
+
+  // ===== AI analysis + notes drawer (spec §6) =====
+  let anaState = null;
+  async function openAnalysis(j, focus) {
+    anaState = { j, m: matchOf(j), saved: null, loading: false, error: null, focus };
+    document.getElementById('anaSub').textContent = `${j.title} · ${companyName(j)}`;
+    document.getElementById('anaBackdrop').hidden = false;
+    try { anaState.saved = await JobDB.get('analyses', String(j.id)); } catch (e) {}
+    renderAnalysis();
+    if (focus === 'ai' && !anaState.saved) runAnalysis();
+  }
+  async function runAnalysis(force) {
+    const st = anaState; if (!st) return;
+    st.loading = true; st.error = null; renderAnalysis();
+    const j = st.j, m = st.m;
+    try {
+      const r = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        force: !!force,
+        job: { id: String(j.id), title: j.title, company: companyName(j), location: j.listedLocation, workType: j.workType, fullText: j.fullText, salaryMin: j.rawSalaryMin, salaryMax: j.rawSalaryMax, salaryPredicted: j.salaryPredicted, contractType: j.contractType, contractTime: j.contractTime },
+        baseline: m ? { pct: m.pct, category: m.category, breakdown: m.breakdown } : {},
+        resumeNames: allResumes().map(x => x.name), prefs: matchPrefs() }) });
+      const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Analysis failed');
+      st.saved = { at: d.at, analysis: d.analysis, baselinePct: m ? m.pct : null, model: d.model, job: jobSnapshot(j) };
+      await JobDB.put('analyses', String(j.id), st.saved).catch(() => {});
+      analysesIdx[j.id] = { at: d.at, category: d.analysis.category };
+      rememberJob(j);
+    } catch (err) { st.error = err.message; }
+    st.loading = false; renderAnalysis(); renderWeekStrip();
+  }
+  function renderAnalysis() {
+    const st = anaState; const el = document.getElementById('anaBody'); if (!st || !el) return;
+    const a = st.saved && st.saved.analysis; const m = st.m;
+    const list = (t, arr) => arr && arr.length ? `<div class="ana-sec"><h4>${t}</h4><ul>${arr.map(x => `<li>${escapeHtml(typeof x === 'string' ? x : `${x.item} — ${x.status}${x.required === true ? ' (required)' : x.required === false ? ' (preferred)' : ''}`)}</li>`).join('')}</ul></div>` : '';
+    const note = notesCache[st.j.id] || {};
+    el.innerHTML = `
+      <div class="ana-sec"><h4>Rules-based score (no AI)</h4>${m ? `<span class="match ${m.cls}">${m.pct}% · ${escapeHtml(m.category)}</span>${matchDetailsHtml(m, st.j).replace('<details class="match-details">', '<details class="match-details" open>')}` : '—'}</div>
+      <div class="ana-sec"><h4>Notes</h4><textarea class="kit-ta ana-note" id="anaNote" placeholder="Recruiter name, what they said, why it fits…">${escapeHtml(note.text || '')}</textarea>
+        <div class="kit-row"><button class="add-btn" id="anaNoteSave">Save note</button>${note.at ? `<span class="adv-note">Saved ${escapeHtml(new Date(note.at).toLocaleString())}</span>` : ''}</div></div>
+      <div class="ana-sec"><h4>AI fit analysis</h4>
+        ${st.loading ? '<div class="pane-empty">Reading the posting against your verified profile…</div>' : ''}
+        ${st.error ? `<div class="adv-note" style="color:var(--red)">${escapeHtml(st.error)}</div>` : ''}
+        ${!a && !st.loading ? `<button class="add-btn" id="anaRun">✨ Analyze this job (about $0.003)</button>${st.j.fullText && st.j.fullText.length < 400 ? '<p class="adv-note">Only a short snippet of this posting is available, so the analysis will be cautious.</p>' : ''}` : ''}
+        ${a ? `
+          <p><span class="match ${({ 'Strong match': 'strong', 'Good match': 'good', 'Possible match': 'possible', 'Weak match': 'weak' })[a.category] || 'nosuit'}">${escapeHtml(a.category)}</span> <span class="adv-note">AI analysis ${escapeHtml(new Date(st.saved.at).toLocaleString())}${st.saved.baselinePct != null ? ` · baseline was ${st.saved.baselinePct}%` : ''}</span></p>
+          <div class="ana-sec"><h4>Overall</h4><p>${escapeHtml(a.overall || '')}</p><p>${escapeHtml(a.reasoning || '')}</p></div>
+          ${list('Relevant experience', a.relevantExperience)}${list('Matching skills', a.matchingSkills)}${list('Missing or unverified', a.missing)}
+          <div class="ana-sec"><h4>Salary</h4><p>${escapeHtml(a.salary || '')}</p></div>
+          <div class="ana-sec"><h4>Location</h4><p>${escapeHtml(a.geography || '')}</p></div>
+          ${list('Concerns', a.concerns)}
+          <div class="ana-sec"><h4>Recommendation</h4><p>${escapeHtml(a.recommendation || '')}</p></div>
+          ${a.application ? `
+            <div class="ana-sec"><h4>Apply with</h4><p><b>${escapeHtml(a.application.resume || '')}</b> — ${escapeHtml(a.application.resumeWhy || '')}</p></div>
+            ${list('Resume improvements', a.application.resumeImprovements)}${list('Emphasize', a.application.emphasize)}${list('Likely interview questions', a.application.interviewQuestions)}
+            <div class="ana-sec"><h4>Recruiter message</h4><textarea class="kit-ta ana-note" readonly>${escapeHtml(a.application.outreach || '')}</textarea><button class="kit-copy" id="anaCopy">Copy message</button></div>` : ''}
+          <div class="kit-row"><button class="kit-copy" id="anaRerun">Run again</button></div>` : ''}
+      </div>`;
+    const run = el.querySelector('#anaRun'); if (run) run.addEventListener('click', () => runAnalysis());
+    const rr = el.querySelector('#anaRerun'); if (rr) rr.addEventListener('click', () => runAnalysis(true));
+    const cp = el.querySelector('#anaCopy'); if (cp) cp.addEventListener('click', () => { navigator.clipboard.writeText(a.application.outreach || '').then(() => showToast('Copied')); });
+    el.querySelector('#anaNoteSave').addEventListener('click', async () => {
+      const text = el.querySelector('#anaNote').value;
+      const rec = { text, at: new Date().toISOString(), title: st.j.title, company: companyName(st.j), url: st.j.url };
+      try { if (text.trim()) await JobDB.put('notes', String(st.j.id), rec); else await JobDB.del('notes', String(st.j.id)); notesCache[st.j.id] = text.trim() ? rec : undefined; rememberJob(st.j); showToast('Note saved'); renderAnalysis(); renderWeekStrip(); }
+      catch (e) { /* toast already shown */ }
+    });
+    if (st.focus === 'notes') { const t = el.querySelector('#anaNote'); if (t) t.focus(); st.focus = null; }
+  }
+  document.getElementById('anaCloseBtn').addEventListener('click', () => { document.getElementById('anaBackdrop').hidden = true; });
+  document.getElementById('anaBackdrop').addEventListener('click', e => { if (e.target.id === 'anaBackdrop') e.currentTarget.hidden = true; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('anaBackdrop').hidden = true; });
 
   function openPrep(id, laneId) {
     const f = findLiveJob(id, laneId);
@@ -4352,15 +4822,19 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     if (stripView === 'top') {
       const anyFetched = Object.keys(liveData).length > 0;
       const ranked = intelJobs(pooledLanes())
-        .filter(j => j.fit.score >= boardSettings.stripMin && inArea(j) && passesWhere(j))
+        .filter(j => inArea(j) && passesWhere(j) && j.status !== 'Expired')
         .map(j => { j.rank = rankJob(j); return j; })
-        .sort((x, y) => (y.rank.score - x.rank.score) || (new Date(y.created || 0) - new Date(x.created || 0)))
+        .filter(j => !j.rank.m || (j.rank.m.eligible && j.rank.m.pct >= (Number(boardSettings.stripMinPct) || 50)))
+        .sort((x, y) => compareRank(x, y, boardSettings.topSort || 'match'))
         .slice(0, boardSettings.stripN);
       cards = ranked.map(j => ({
         id: j.id, title: j.title, company: j.company, url: j.url, laneId: j.laneId, laneTitle: j.laneTitle,
         rank: j.rank,
         meta: [(WT_LABEL[j.workType] || 'ON-SITE').toLowerCase() + (j.workType !== 'remote' && j.miles != null ? ` ${j.miles} mi` : ''), shortPay(j) ? shortPay(j) + (payOf(j) < targetPay() ? ` (below ${targetPayLabel()})` : '') : '', j.created ? postedAgoLabel(j.created) : '', 'via ' + (j.source || 'Adzuna').replace(/ \((Greenhouse|Lever|Ashby|SmartRecruiters|Workday)\)$/, ' careers')].filter(Boolean).join(' · '),
-        why: j.fit.hits.slice(0, 2).join(', '), blockers: j.fit.blockers,
+        why: j.rank.m ? j.rank.m.matched.verified.slice(0, 3).join(', ') : j.fit.hits.slice(0, 2).join(', '),
+        blockers: j.rank.m ? j.rank.m.gaps.filter(g => g.kind !== 'duty').map(g => g.label + ' (not confirmed)') : j.fit.blockers,
+        status: j.status, lastChecked: j.lastChecked, verify: j.verify, employment: j.contractTime === 'part_time' ? 'Part-time' : /contract/i.test(j.contractType || '') ? 'Contract' : j.contractTime === 'full_time' ? 'Full-time' : '',
+        location: j.listedLocation, created: j.created, job: j,
         _fit: j.fit.score, _new: newIds.has(String(j.id)), _starred: !!starredPostings[j.id], _lanes: j.lanes.size,
       }));
       sub.textContent = !anyFetched ? 'Loading live postings…'
@@ -4390,14 +4864,16 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
         <div class="curated-card-title" title="${escapeAttr(c.title)}">${escapeHtml(c.title)}</div>
         <div class="curated-card-company" title="${escapeAttr(c.company)}">${escapeHtml(c.company)}</div>
         <div class="curated-card-meta" title="${escapeAttr(c.meta || '')}">${escapeHtml(c.meta || '')}</div>
-        <div class="curated-card-rel">${c.rank ? `<span class="match ${c.rank.cls}" title="Fit ${c._fit} with your skills, adjusted for distance, pay and freshness">${c.rank.label}</span>` : relevanceMeter(c._fit, '/100', `Relevance ${c._fit}/100 to your background`)}</div>
+        <div class="curated-card-rel">${c.rank ? `<span class="match ${c.rank.cls}" title="${escapeAttr(c.rank.m ? c.rank.m.summary : 'Fit ' + c._fit)}">${c.rank.label}</span>${c.status ? ` <span class="tq-chip ${/New|verified/.test(c.status) ? 'good' : /expired|unavailable/i.test(c.status) ? 'bad' : ''}">${escapeHtml(c.status)}</span>` : ''}${c.employment ? ` <span class="tq-chip">${escapeHtml(c.employment)}</span>` : ''}` : relevanceMeter(c._fit, '/100', `Relevance ${c._fit}/100 to your background`)}</div>
         ${c.why ? `<div class="curated-card-why" title="${escapeAttr(c.why + (c.blockers && c.blockers.length ? ' · watch: ' + c.blockers.join(', ') : ''))}">${escapeHtml(c.why)}${c._lanes > 1 ? ` · fits ${c._lanes} lanes` : ''}${c.blockers && c.blockers.length ? ` · <span style="color:var(--amber)">watch: ${escapeHtml(c.blockers[0])}</span>` : ''}</div>` : ''}
-        ${c.url ? `<a class="curated-card-link" target="_blank" href="${escapeAttr(c.url)}">View & Apply ↗</a>` : ''}
+        ${c.lastChecked || c.verify ? `<div class="curated-card-meta faint">${c.verify ? `Link ${c.verify.status === 'ok' ? 'verified' : escapeHtml(c.verify.status)} ${new Date(c.verify.at).toLocaleDateString()}` : `Last checked ${new Date(c.lastChecked).toLocaleDateString()}`}</div>` : ''}
+        ${c.rank && c.rank.m ? matchDetailsHtml(c.rank.m, c.job) : ''}
+        ${stripView === 'top' && c.job ? jobActionsHtml(c.job) : (c.url ? `<a class="curated-card-link" target="_blank" href="${escapeAttr(c.url)}">View & Apply ↗</a>` : '')}
       </div>`).join('');
 
     el.querySelectorAll('[data-jump]').forEach(card => {
       card.addEventListener('click', (e) => {
-        if (e.target.closest('[data-star]') || e.target.closest('a')) return;
+        if (e.target.closest('[data-star]') || e.target.closest('a') || e.target.closest('details') || e.target.closest('.job-actions')) return;
         selectLane(card.getAttribute('data-jump'));
       });
     });
@@ -4520,7 +4996,14 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
         <div class="adv-set"><label for="advEnd">Zeiss contract end date<small>Drives the countdown on Today and in Niche Intel.</small></label><input type="date" id="advEnd" value="${escapeAttr(contractEnd())}"></div>
         <div class="adv-set"><label for="advArea">My area for on-site and hybrid jobs<small>Jobs elsewhere go to “Out of area” in the left rail instead of Today, Top Fit and your lanes.</small></label><select id="advArea">${[['MA', 'Massachusetts only'], ['MA,RI', 'Massachusetts + Rhode Island'], ['MA,RI,NH', 'MA + RI + New Hampshire'], ['MA,RI,NH,CT', 'MA + RI + NH + Connecticut'], ['NE', 'All of New England']].map(([v, l]) => `<option value="${v}" ${(boardSettings.areaStates || 'MA') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="adv-set"><label for="advFieldArea">Field / travel roles<small>Field roles cover a territory, so they can be based in another New England state.</small></label><select id="advFieldArea"><option value="NE" ${boardSettings.fieldArea !== 'same' ? 'selected' : ''}>Anywhere in New England</option><option value="same" ${boardSettings.fieldArea === 'same' ? 'selected' : ''}>Same as on-site</option></select></div>
-        <div class="adv-set"><label for="advPay">Pay target<small>Jobs below it rank lower and get a “below target” tag. Nothing is hidden.</small></label><select id="advPay">${[60000, 70000, 75000, 80000, 85000, 90000, 100000, 110000].map(v => `<option value="${v}" ${targetPay() === v ? 'selected' : ''}>$${v / 1000}K+</option>`).join('')}</select></div>
+        <div class="adv-set"><label for="advPay">Salary target — minimum<small>Below it scores lower and gets a “below target” tag. Missing pay is neutral. Nothing is hidden.</small></label><select id="advPay">${[60000, 70000, 75000, 80000, 85000, 90000, 95000, 100000, 110000].map(v => `<option value="${v}" ${targetPay() === v ? 'selected' : ''}>$${v / 1000}K</option>`).join('')}</select></div>
+        <div class="adv-set"><label for="advPayMax">Salary target — top of range<small>Pay above the range still gets full credit.</small></label><select id="advPayMax">${[95000, 100000, 105000, 110000, 120000, 130000, 150000].map(v => `<option value="${v}" ${(Number(boardSettings.targetPayMax) || PREFS.salaryMax) === v ? 'selected' : ''}>$${v / 1000}K</option>`).join('')}</select></div>
+        <div class="adv-set"><label for="advArr">Preferred work arrangement<small>Scored under “Work arrangement” (5%). Other arrangements still show.</small></label><select id="advArr">${[['onsite,hybrid', 'On-site and hybrid'], ['onsite,hybrid,field', 'On-site, hybrid and field'], ['onsite,hybrid,remote', 'On-site, hybrid and remote'], ['hybrid,remote', 'Hybrid and remote']].map(([v, l]) => `<option value="${v}" ${(boardSettings.arrangements || PREFS.arrangements).join(',') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="adv-set"><label for="advRemote">Remote jobs<small>Remote jobs that don't accept Massachusetts residents are always left out.</small></label><select id="advRemote"><option value="1" ${boardSettings.allowRemote !== false ? 'selected' : ''}>Include when open to Massachusetts</option><option value="0" ${boardSettings.allowRemote === false ? 'selected' : ''}>Leave out</option></select></div>
+        <div class="adv-set"><label for="advEmp">Employment type<small>Contract or part-time roles score lower when you prefer full-time.</small></label><select id="advEmp"><option value="full_time" ${(boardSettings.employment || 'full_time') === 'full_time' ? 'selected' : ''}>Full-time</option><option value="any" ${boardSettings.employment === 'any' ? 'selected' : ''}>Any</option></select></div>
+        <div class="adv-set"><label for="advMinPct">Minimum match for Today and Top Fit<small>Jobs below it stay in their lanes.</small></label><select id="advMinPct">${[36, 45, 50, 55, 60, 64, 70].map(v => `<option value="${v}" ${(Number(boardSettings.stripMinPct) || 50) === v ? 'selected' : ''}>${v}%</option>`).join('')}</select></div>
+        <div class="adv-set"><label for="advTopSort">Top Fit order<small>Default: match score, then salary fit, newest, technical skills.</small></label><select id="advTopSort">${[['match', 'Match score'], ['salary', 'Salary'], ['newest', 'Newest'], ['skills', 'Technical skills']].map(([v, l]) => `<option value="${v}" ${(boardSettings.topSort || 'match') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="adv-set"><label>Matching weights (%)<small>Must add up to 100. Applies everywhere the match % shows.</small></label><div id="advWeights" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">${Object.entries(window.OpsMatch ? OpsMatch.LABELS : {}).map(([k, l]) => `<label style="font-size:11px">${escapeHtml(l)}<input type="number" min="0" max="100" data-w="${k}" value="${(boardSettings.weights || PREFS.weights)[k]}" style="width:60px"></label>`).join('')}</div><div class="adv-note" id="advWeightsMsg"></div></div>
         ${sel('advStale', boardSettings.staleDays, 'Flag a lead as stale after', 'No status change for this many days.', [[7, '7 days'], [10, '10 days'], [14, '14 days'], [21, '21 days']])}
       </div>
       <div class="adv-sec"><h3>Board</h3>
@@ -4533,14 +5016,17 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     const keys = []; try { for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i)); } catch (e) {}
     return `
       <div class="adv-sec"><h3>Backup &amp; restore</h3>
-        <p class="adv-note">Everything on this board (leads, stars, statuses, settings, Scout chat) lives in this browser only. Export a backup before clearing your browser or switching computers. ${keys.length} saved items right now.</p>
+        <p class="adv-note">Everything on this board (leads, stars, notes, AI analyses, statuses, settings, Scout chat) lives in this browser only. Export a backup before clearing your browser or switching computers. ${keys.length} settings and lists in local storage, plus notes, analyses and saved jobs in the browser database.</p>
+        <p class="adv-note" id="advBackupInfo">${backupInfoText()}</p>
         <div class="adv-btns">
           <button class="curated-collapse-btn" id="advExport">⬇ Export full backup (.json)</button>
-          <label class="curated-collapse-btn" for="advImport" style="cursor:pointer">⬆ Restore from backup</label>
+          <label class="curated-collapse-btn" for="advImport" style="cursor:pointer">⬆ Import / restore a backup</label>
           <input type="file" id="advImport" accept="application/json,.json" hidden>
+          <button class="curated-collapse-btn" id="advJobsCsv">⬇ Export job records (.csv)</button>
           <button class="curated-collapse-btn" id="advLeadsCsv">⬇ Export leads (.csv)</button>
         </div>
         <p class="adv-note" id="advImportMsg" style="margin-top:8px"></p>
+        <div id="advSnapshots"></div>
       </div>
       <div class="adv-sec"><h3>Resets</h3>
         <div class="adv-btns">
@@ -4674,28 +5160,34 @@ Languages: English, French (fluent), Haitian Creole; basic Spanish. Based in Ran
     setB('advPay', 'targetPay', el => parseInt(el.value, 10) || TARGET_PAY_DEFAULT);
     setB('advArea', 'areaStates', el => el.value);
     setB('advFieldArea', 'fieldArea', el => el.value);
+    setB('advPayMax', 'targetPayMax', el => parseInt(el.value, 10) || PREFS.salaryMax);
+    setB('advArr', 'arrangements', el => el.value.split(','));
+    setB('advRemote', 'allowRemote', el => el.value === '1');
+    setB('advEmp', 'employment', el => el.value);
+    setB('advMinPct', 'stripMinPct', num);
+    setB('advMinPct', 'todayMinPct', num);
+    setB('advTopSort', 'topSort', el => el.value);
+    const wBox = body.querySelector('#advWeights');
+    if (wBox) wBox.addEventListener('change', () => {
+      const w = {}; wBox.querySelectorAll('[data-w]').forEach(i => { w[i.getAttribute('data-w')] = Math.max(0, parseInt(i.value, 10) || 0); });
+      const sum = Object.values(w).reduce((a, b) => a + b, 0); const msg = body.querySelector('#advWeightsMsg');
+      if (sum !== 100) { msg.textContent = `Adds up to ${sum}. Make it 100 to save.`; msg.style.color = 'var(--amber)'; return; }
+      boardSettings.weights = w; saveBoardSettings(); refreshBoard(); msg.textContent = 'Saved.'; msg.style.color = '';
+    });
     const end = body.querySelector('#advEnd'); if (end) end.addEventListener('change', () => { const p = loadJSON(INTEL_PREFS_KEY, { weeklyGoal: 10, endDate: '' }); p.endDate = end.value; saveJSON(INTEL_PREFS_KEY, p); refreshBoard(); });
     body.querySelectorAll('[data-advtier]').forEach(sel => sel.addEventListener('change', () => { setLaneTier(sel.getAttribute('data-advtier'), sel.value); fetchLivePostings(); }));
     const resetTiers = body.querySelector('#advResetTiers'); if (resetTiers) resetTiers.addEventListener('click', () => { resetLaneTiers(); renderAdv(); fetchLivePostings(); });
     const reset = body.querySelector('#advResetSettings'); if (reset) reset.addEventListener('click', () => { boardSettings = { ...BOARD_DEFAULTS }; saveBoardSettings(); filters = { ...FILTER_DEFAULTS }; persistFilters(); refreshBoard(); renderLeads(); showToast('Settings reset to defaults'); });
     // Data
-    const exp = body.querySelector('#advExport'); if (exp) exp.addEventListener('click', () => {
-      const data = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); data[k] = localStorage.getItem(k); } } catch (e) {}
-      const blob = new Blob([JSON.stringify({ app: 'ops-board', exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ops-board-backup-${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); a.remove();
-      showToast('Backup downloaded');
-    });
+    const exp = body.querySelector('#advExport'); if (exp) exp.addEventListener('click', async () => { await downloadBackup(); const i = body.querySelector('#advBackupInfo'); if (i) i.textContent = backupInfoText(); });
     const imp = body.querySelector('#advImport'); if (imp) imp.addEventListener('change', () => {
       const f = imp.files && imp.files[0]; if (!f) return;
       const msg = body.querySelector('#advImportMsg');
-      f.text().then(txt => {
-        const parsed = JSON.parse(txt);
-        if (!parsed || parsed.app !== 'ops-board' || typeof parsed.data !== 'object') throw new Error('That file is not an Ops Board backup.');
-        Object.entries(parsed.data).forEach(([k, v]) => localStorage.setItem(k, v));
-        msg.textContent = `Restored ${Object.keys(parsed.data).length} items from ${parsed.exportedAt.slice(0, 10)}. Reloading…`;
-        setTimeout(() => location.reload(), 900);
-      }).catch(err => { msg.textContent = `Restore failed: ${err.message}`; msg.style.color = 'var(--red)'; });
+      f.text().then(txt => restoreBackup(JSON.parse(txt), msg)).catch(err => { msg.textContent = `Restore failed: ${err.message}`; msg.style.color = 'var(--red)'; });
+      imp.value = '';
     });
+    const jcsv = body.querySelector('#advJobsCsv'); if (jcsv) jcsv.addEventListener('click', exportJobsCsv);
+    renderSnapshots(body.querySelector('#advSnapshots'));
     const csv = body.querySelector('#advLeadsCsv'); if (csv) csv.addEventListener('click', exportLeadsCsv);
     const cn = body.querySelector('#advClearNew'); if (cn) cn.addEventListener('click', () => { clearNewBadges(); showToast('NEW badges cleared'); });
     const cs = body.querySelector('#advClearShow'); if (cs) cs.addEventListener('click', () => { saveAlwaysShow({}); refreshBoard(); showToast('Always-show list cleared'); });

@@ -183,16 +183,57 @@ function enrich(jobs) {
   for (const j of jobs || []) {
     j.workType = workType(j);
     const conflict = j.workType === 'remote' ? null : locationConflict(j);
-    if (conflict) { j.locationConflict = conflict; delete j.lat; delete j.lon; continue; } // don't trust the listed place
+    if (conflict) { j.locationConflict = conflict; delete j.lat; delete j.lon; delete j.state; normalizeLocation(j); continue; } // don't trust the listed place
     const c = j.workType === 'remote' ? null : coords(j);
     if (c) { j.lat = c.lat; j.lon = c.lon; }
     if (j.workType !== 'remote') {
       // Ambiguous counties (Middlesex: MA or CT; Bristol: MA or RI…) fall through to the map.
       j.state = stateCode(j.state) || stateFromText(j.location) || (c && c.state) || (c ? stateFromPoint(c.lat, c.lon) : null) || undefined;
     }
+    normalizeLocation(j);
   }
   return jobs;
 }
+// ---------------------------------------------------------------------------
+// Normalized location (spec §3): city, state, ZIP, arrangement, physically in Massachusetts?
+// Never guesses MA: RI/NH/CT jobs keep their own state, and an unknown state stays unknown.
+// ---------------------------------------------------------------------------
+const MUST_LIVE_ELSEWHERE = /\b(must (reside|live|be located) in|residents of|only (open|available) to candidates in)\s+(?!(the )?(united states|us|usa|massachusetts|ma\b|new england))([A-Z][a-z]+)/;
+function cityOf(loc) {
+  const key = placeKey(loc);
+  if (!key) return null;
+  const first = key.split(',')[0].trim();
+  if (!first || /county$/.test(first) || /^(ma|ri|nh|ct|me|vt)$/.test(first)) return null;
+  return first.replace(/\b\w/g, c => c.toUpperCase());
+}
+function zipOf(j) {
+  const m = String(j.location || '').match(/\b(\d{5})(?:-\d{4})?\b/) || String(j.zip || '').match(/\b(\d{5})\b/);
+  return m ? m[1] : null;
+}
+// Remote jobs: is a Massachusetts-based employee allowed? 'yes' | 'no' | 'unknown'
+function remoteForMA(j) {
+  const text = `${j.location || ''} ${String(j.text || j.description || '').slice(0, 1500)}`;
+  if (MUST_LIVE_ELSEWHERE.test(text)) return 'no';
+  if (/\b(massachusetts|new england|\bma\b|northeast|east coast|eastern time|\best\b)/i.test(text)) return 'yes';
+  if (/\b(united states|usa|us[- ]based|anywhere in the (us|u\.s\.)|nationwide|us remote)\b/i.test(text)) return 'yes';
+  return 'unknown';
+}
+function normalizeLocation(j) {
+  const arrangement = j.workType || workType(j);
+  const loc = {
+    city: j.locationConflict ? null : cityOf(j.location),
+    state: j.state || null,
+    zip: zipOf(j),
+    arrangement,                                    // onsite | hybrid | remote | field
+    inMA: !j.locationConflict && arrangement !== 'remote' && j.state === 'MA',
+    stateKnown: !!j.state,
+    remoteMA: arrangement === 'remote' ? remoteForMA(j) : null,
+    conflict: j.locationConflict || null,
+  };
+  j.loc = loc;
+  return loc;
+}
+
 function enrichLanes(out) { Object.values(out || {}).forEach(l => { if (l && Array.isArray(l.jobs)) enrich(l.jobs); }); return out; }
 
 function home() {
@@ -203,4 +244,4 @@ function home() {
 }
 function status() { return { home: home(), cachedPlaces: Object.keys(cache.places).length, queued: queue.length, callsToday: cache.calls.length, dailyCap: DAILY_CAP }; }
 
-module.exports = { enrich, enrichLanes, workType, placeKey, locationConflict, stateFromText, home, status };
+module.exports = { normalizeLocation, remoteForMA, enrich, enrichLanes, workType, placeKey, locationConflict, stateFromText, home, status };

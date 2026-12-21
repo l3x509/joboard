@@ -9,8 +9,14 @@
 //   ADZUNA_APP_ID   - from https://developer.adzuna.com/
 //   ADZUNA_APP_KEY  - from https://developer.adzuna.com/
 //   PORT            - Railway sets this automatically, no action needed
-//   ALLOWED_ORIGIN  - optional, restrict CORS to your dashboard's origin
-//                      (leave unset to allow any origin, fine for personal use)
+//   ALLOWED_ORIGIN  - optional, comma-separated origins allowed to call the API cross-site.
+//                      Unset (default): only the dashboard this server serves can call it.
+//   OPS_ACCESS_TOKEN - optional. When set, every POST and AI call needs this token
+//                      (the dashboard asks once and keeps it in the browser).
+//   AI_DAILY_CALLS  - optional, max AI calls per IP per day (default 200). The monthly $
+//                      cap is BIZ_MONTHLY_BUDGET (aibudget.js) and now also covers Scout chat.
+//   VERIFY_DAILY_LIMIT - optional, max application-link checks per day (default 300).
+//   ADZUNA_AREA_MODE - 'radius' to go back to Boston + radius; default is Massachusetts statewide.
 
 require('dotenv').config();
 const express = require('express');
@@ -20,7 +26,8 @@ const path = require('path');
 const sources = require('./sources');
 const feeds = require('./feeds');
 const geo = require('./geo'); // remote/hybrid/on-site + coordinates for miles-from-home // Workday, USAJOBS, Jooble, JSearch, remote boards
-const niche = require('./niche'); // Business Niche finder (Scout research + HN/Reddit/YouTube signals) // The Muse + company job boards (Greenhouse/Lever/Ashby/SmartRecruiters)
+const niche = require('./niche');
+const catalog = require('./catalog'); // one record per opening across sources + lanes, freshness, link checks // Business Niche finder (Scout research + HN/Reddit/YouTube signals) // The Muse + company job boards (Greenhouse/Lever/Ashby/SmartRecruiters)
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -29,78 +36,131 @@ const APP_KEY = process.env.ADZUNA_APP_KEY;
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
 
-app.use(cors({ origin: ALLOWED_ORIGIN }));
-app.use(express.json());
+// ===== Security (spec §12) =====
+// The dashboard is served by this same server, so cross-origin access is off unless ALLOWED_ORIGIN
+// lists other origins (comma-separated). Optional OPS_ACCESS_TOKEN: when set, every POST and every
+// AI call must send it (the dashboard asks once and keeps it in this browser).
+const ALLOWED_ORIGINS = String(process.env.ALLOWED_ORIGIN || '').split(',').map(x => x.trim()).filter(x => x && x !== '*');
+const ACCESS_TOKEN = process.env.OPS_ACCESS_TOKEN || '';
+app.set('trust proxy', 1); // Railway sits behind one proxy: req.ip is the real client
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
+  });
+  if (req.secure || req.get('x-forwarded-proto') === 'https') res.set('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
+app.use(cors({ origin: (origin, cb) => cb(null, !origin ? false : ALLOWED_ORIGINS.includes(origin) ? origin : false) }));
+app.use(express.json({ limit: '300kb' }));
+
+// Small in-memory rate limiter (no dependency). Buckets per IP per rule.
+const hits = new Map();
+function limiter(name, perMin, perDay = 0) {
+  return (req, res, next) => {
+    const now = Date.now(), key = `${name}|${req.ip}`;
+    const h = hits.get(key) || { m: [], d: [] };
+    h.m = h.m.filter(t => now - t < 60000); h.d = h.d.filter(t => now - t < 86400000);
+    if (h.m.length >= perMin || (perDay && h.d.length >= perDay)) {
+      res.set('Retry-After', String(h.m.length >= perMin ? 60 : 3600));
+      return res.status(429).json({ error: h.m.length >= perMin ? 'Too many requests — wait a minute.' : 'Daily limit for this action reached.' });
+    }
+    h.m.push(now); if (perDay) h.d.push(now); hits.set(key, h); next();
+  };
+}
+setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (!h.d.some(t => now - t < 86400000) && !h.m.some(t => now - t < 60000)) hits.delete(k); }, 600000).unref();
+// Requests that change things or spend money must come from the dashboard page (same origin)
+// and, if OPS_ACCESS_TOKEN is set, carry the token.
+function sameOrigin(req) {
+  const site = req.get('sec-fetch-site');
+  if (site && !['same-origin', 'none'].includes(site)) return false;
+  const origin = req.get('origin');
+  if (!origin) return true; // non-browser client: the token (if set) decides
+  try { const o = new URL(origin); return o.host === req.get('host') || ALLOWED_ORIGINS.includes(origin); } catch (_) { return false; }
+}
+function guarded(req, res, next) {
+  if (!sameOrigin(req)) return res.status(403).json({ error: 'Requests must come from the dashboard.' });
+  if (ACCESS_TOKEN) {
+    const got = String(req.get('x-ops-token') || '');
+    const a = Buffer.from(got), b = Buffer.from(ACCESS_TOKEN);
+    if (a.length !== b.length || !require('crypto').timingSafeEqual(a, b)) return res.status(401).json({ error: 'Access token required', needToken: true });
+  }
+  next();
+}
+app.use('/api/', limiter('api', 240));
+app.post('/api/*', guarded);
+const AI_LIMIT = limiter('ai', 12, Number(process.env.AI_DAILY_CALLS || 200));
+['/api/prep', '/api/analyze', '/api/scout', '/api/niche/discover', '/api/niche/evaluate', '/api/niche/hot/analyze', '/api/niche/hot/writeup', '/api/niche/hot/check'].forEach(p => app.post(p, AI_LIMIT));
+app.get('/api/niche/hot', (req, res, next) => (req.query.refresh === 'true' ? guarded(req, res, () => AI_LIMIT(req, res, next)) : next()));
+app.post('/api/verify', limiter('verify', 30));
+const REFRESH_LIMIT = limiter('refresh', 6, 120); // forced refreshes spend Adzuna/JSearch quota
+app.get(['/api/jobs/all', '/api/jobs'], (req, res, next) => (req.query.refresh === 'true' || req.query.deep === 'true' ? REFRESH_LIMIT(req, res, next) : next()));
+app.get('/api/auth/check', (req, res) => res.json({ tokenRequired: !!ACCESS_TOKEN }));
 
 // Serve the dashboard directly from the repo root — matches this repo's
 // flat file layout (index.html sits alongside server.js, no /public subfolder).
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
+// Shared between server and browser: the owner profile/preferences and the matching engine.
+app.get('/shared/profile.js', (req, res) => res.type('application/javascript').sendFile(path.join(__dirname, 'profile.js')));
+app.get('/shared/match.js', (req, res) => res.type('application/javascript').sendFile(path.join(__dirname, 'match.js')));
 
 // ---- Lane definitions: edit these anytime to tune your search terms ----
 const LANES = {
-  noc: {
-    label: 'NOC / IT Support',
-    what: ['NOC engineer', 'network operations', 'NOC technician'],
-    where: 'Boston MA',
+  // ---- Network lanes (spec §4, A–E). titleOnly: Adzuna matches the words in the job TITLE, so one
+  // query like "network engineer" covers Cisco/Enterprise/Infrastructure/Support Network Engineer
+  // in one call. `terms` is the full list from the spec, used by keyword feeds and shown in Settings.
+  netqeng: {
+    label: 'Network Engineering', titleOnly: true,
+    what: ['network engineer'],
+    terms: ['Network Engineer', 'Cisco Network Engineer', 'Network Infrastructure Engineer', 'Network Implementation Engineer', 'Network Operations Engineer', 'Enterprise Network Engineer', 'Network Support Engineer'],
+    where: 'Massachusetts',
   },
+  noc: {
+    label: 'Network Operations / NOC', titleOnly: true,
+    what: ['NOC', 'network operations', 'network monitoring'],
+    terms: ['NOC Engineer', 'Senior NOC Engineer', 'NOC Engineer II', 'NOC Engineer III', 'Network Operations Specialist', 'Network Operations Analyst', 'Network Monitoring Engineer', 'Telecom Network Operations Engineer'],
+    where: 'Massachusetts',
+  },
+  infra: {
+    label: 'Network Infrastructure', titleOnly: true,
+    what: ['infrastructure engineer', 'infrastructure operations', 'infrastructure support', 'systems administrator'],
+    terms: ['Network Infrastructure Engineer', 'Infrastructure Engineer', 'IT Infrastructure Engineer', 'Infrastructure Operations Engineer', 'Systems Infrastructure Engineer', 'Infrastructure Support Engineer', 'Systems Administrator'],
+    where: 'Massachusetts',
+  },
+  voip: {
+    label: 'Telecom & VoIP', titleOnly: true,
+    what: ['VoIP', 'telecommunications engineer', 'telecom engineer', 'unified communications', 'voice engineer'],
+    terms: ['Telecom Network Engineer', 'VoIP Engineer', 'Voice Network Engineer', 'Unified Communications Engineer', 'Cisco Voice Engineer', 'Telecommunications Engineer'],
+    where: 'Massachusetts',
+  },
+  netadmin: {
+    label: 'Network Administration', titleOnly: true,
+    what: ['network administrator'],
+    terms: ['Network Administrator', 'Senior Network Administrator', 'Network Systems Administrator', 'IT Network Administrator', 'Network Support Administrator'],
+    where: 'Massachusetts',
+  },
+  // ---- Other lanes: kept, lower priority by default ----
   field: {
     label: 'Field Service Engineer',
-    // Was one narrow phrase ("field service engineer medical device") and often came back empty.
     what: ['field service engineer', 'field service technician', 'field engineer medical', 'imaging service engineer', 'customer service engineer medical'],
     where: 'Massachusetts',
   },
-  cyber: {
-    label: 'Cybersecurity / SOC Analyst',
-    what: ['SOC analyst', 'cybersecurity analyst'],
-    where: 'Boston MA',
-  },
-  e911: {
-    label: 'E911 / NG911',
-    what: ['E911 engineer', 'NG911'],
-    where: 'Massachusetts',
-  },
-  desktop: {
-    label: 'Desktop Support',
-    what: ['desktop support', 'end user support specialist', 'deployment technician', 'IT support technician'],
-    where: 'Boston MA',
-  },
-  mdcs: {
-    label: 'Medical Device Cybersecurity / HTM',
-    what: ['medical device cybersecurity', 'BMET cybersecurity', 'healthcare technology management security'],
-    where: 'Massachusetts',
-  },
-  bmet: {
-    label: 'BMET / Clinical Engineering',
-    what: ['biomedical equipment technician', 'BMET', 'clinical engineer', 'imaging equipment technician'],
-    where: 'Massachusetts',
-  },
-  healthit: {
-    label: 'Healthcare IT / Epic Systems Analyst',
-    what: ['Epic analyst', 'healthcare IT analyst', 'clinical systems analyst'],
-    where: 'Massachusetts',
-  },
-  cloudsec: {
-    label: 'Cloud Security Engineer',
-    what: ['cloud security engineer', 'Azure security engineer'],
-    where: 'Boston MA',
-  },
-  clinapp: {
-    label: 'Clinical Applications / Medical Device Specialist',
-    what: ['clinical applications specialist', 'medical device clinical specialist'],
-    where: 'Massachusetts',
-  },
-  netqeng: {
-    label: 'Network Engineer',
-    what: ['network engineer'],
-    where: 'Massachusetts',
-  },
-  ophth: {
-    label: 'Ophthalmic / Eye-Care Device & IT',
-    what: ['ophthalmic field service', 'ophthalmic service technician', 'eye care IT support'],
-    where: 'Massachusetts',
-  },
+  cyber: { label: 'Cybersecurity / SOC Analyst', what: ['SOC analyst', 'cybersecurity analyst'], where: 'Massachusetts' },
+  e911: { label: 'E911 / NG911', what: ['E911 engineer', 'NG911'], where: 'Massachusetts' },
+  desktop: { label: 'Desktop Support', what: ['desktop support', 'end user support specialist', 'deployment technician', 'IT support technician'], where: 'Massachusetts' },
+  mdcs: { label: 'Medical Device Cybersecurity / HTM', what: ['medical device cybersecurity', 'BMET cybersecurity', 'healthcare technology management security'], where: 'Massachusetts' },
+  bmet: { label: 'BMET / Clinical Engineering', what: ['biomedical equipment technician', 'BMET', 'clinical engineer', 'imaging equipment technician'], where: 'Massachusetts' },
+  healthit: { label: 'Healthcare IT / Epic Systems Analyst', what: ['Epic analyst', 'healthcare IT analyst', 'clinical systems analyst'], where: 'Massachusetts' },
+  cloudsec: { label: 'Cloud Security Engineer', what: ['cloud security engineer', 'Azure security engineer'], where: 'Massachusetts' },
+  clinapp: { label: 'Clinical Applications / Medical Device Specialist', what: ['clinical applications specialist', 'medical device clinical specialist'], where: 'Massachusetts' },
+  ophth: { label: 'Ophthalmic / Eye-Care Device & IT', what: ['ophthalmic field service', 'ophthalmic service technician', 'eye care IT support'], where: 'Massachusetts' },
   // Note: UN/NGO roles deliberately not included here — Adzuna's /us/ endpoint
   // won't surface the field-based international postings that dominate that
   // lane, so it stays link-only in the dashboard (see snapshot-note there).
@@ -109,14 +169,15 @@ const LANES = {
 // Lane priorities. The dashboard sends its top-priority list with each refresh (?top=…);
 // these are the defaults. Top lanes refresh every 6 h. Lower-priority lanes are still
 // collected, but once a day, so most of the Adzuna free tier goes to the lanes that matter now.
-const DEFAULT_TOP_LANES = (process.env.TOP_LANES || 'field,noc,desktop,bmet').split(',').map(x => x.trim()).filter(Boolean);
+const profile = require('./profile');
+const DEFAULT_TOP_LANES = (process.env.TOP_LANES || profile.DEFAULT_PREFS.topLanes.join(',')).split(',').map(x => x.trim()).filter(Boolean);
 const LOWER_TTL_MS = 24 * 60 * 60 * 1000;
 function topFromReq(req) {
   const list = String(req.query.top || '').split(',').map(x => x.trim()).filter(k => LANES[k]);
   return list.length ? list : DEFAULT_TOP_LANES;
 }
 
-const LANE_CAP = 60; // was 20 — relevant postings past #20 were silently dropped
+const LANE_CAP = 100; // was 20 — relevant postings past #20 were silently dropped
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours — keeps Adzuna calls low on the free tier
 
 // Lane cache, saved to DATA_DIR so redeploys don't burn Adzuna calls re-fetching everything.
@@ -126,12 +187,12 @@ const cache = (() => { try { return JSON.parse(fsx.readFileSync(LANE_CACHE_FILE,
 const laneFailures = {};
 function saveLaneCache() { try { fsx.writeFileSync(LANE_CACHE_FILE, JSON.stringify(cache)); } catch (e) { console.error('lane cache save', e.message); } }
 
-// Search area: a radius around Boston instead of one state, so southern NH, RI and
-// central MA postings come in with the SAME number of calls. ADZUNA_AREA_MODE=state
-// switches back to each lane's own state search.
+// Search area: Massachusetts statewide (each lane's `where`), so Springfield, Pittsfield,
+// Cape Cod and Worcester postings come in, not only a circle around Boston.
+// ADZUNA_AREA_MODE=radius switches back to the old Boston + radius search.
 const ADZUNA_AREA = process.env.ADZUNA_AREA || 'Boston, MA';
 const ADZUNA_RADIUS_KM = Number(process.env.ADZUNA_RADIUS_KM || 120); // ~75 miles: Londonderry NH, Providence RI, Worcester
-const AREA_MODE = process.env.ADZUNA_AREA_MODE === 'state' ? 'state' : 'radius';
+const AREA_MODE = process.env.ADZUNA_AREA_MODE === 'radius' ? 'radius' : 'state';
 
 // Adzuna's free tier: 25/min, 250/day, 1,000/week, 2,500/month. Count every call and stop
 // before the limits; the board then serves the last saved results instead of erroring.
@@ -171,23 +232,26 @@ const ADZUNA_EXCLUDE = process.env.ADZUNA_EXCLUDE || 'driver CDL trucking nurse 
 // Instead of failing quietly forever, a failing shape is swapped for the next one, and the
 // one that works is remembered (and saved). Every 24 h the preferred shape is tried again.
 const ADZUNA_VARIANTS = [
+  { id: 'state',       label: 'Massachusetts statewide', build: (u, where) => { u.searchParams.set('where', where); }, full: true },
+  { id: 'state-lite',  label: 'Massachusetts, fewer options', build: u => { u.searchParams.set('where', 'Massachusetts'); }, full: false },
   { id: 'radius',      label: `"${ADZUNA_AREA}" + ${ADZUNA_RADIUS_KM} km`, build: (u, lane) => { u.searchParams.set('where', ADZUNA_AREA); u.searchParams.set('distance', String(ADZUNA_RADIUS_KM)); }, full: true },
   { id: 'radius-lite', label: 'Boston + radius, fewer options', build: u => { u.searchParams.set('where', 'Boston'); u.searchParams.set('distance', String(ADZUNA_RADIUS_KM)); }, full: false },
-  { id: 'state',       label: "each lane's state", build: (u, where) => { u.searchParams.set('where', where); }, full: true },
-  { id: 'state-lite',  label: 'Massachusetts, fewer options', build: u => { u.searchParams.set('where', 'Massachusetts'); }, full: false },
 ];
 const ADZUNA_STATE_FILE = pathx.join(process.env.DATA_DIR || osx.tmpdir(), 'opsboard-adzuna-state.json');
 const adzunaState = (() => { try { return JSON.parse(fsx.readFileSync(ADZUNA_STATE_FILE, 'utf8')); } catch (_) { return {}; } })();
 // variantIdx: shape in use · downUntil: pause all calls after every shape failed · lastOkAt / lastError for /api/health
-adzunaState.variantIdx = Number.isInteger(adzunaState.variantIdx) ? adzunaState.variantIdx : (AREA_MODE === 'state' ? 2 : 0);
+const PREFERRED_VARIANT = AREA_MODE === 'state' ? 0 : 2;
+// Shapes were re-ordered for statewide search (Dec 2026): a saved index from before means something else now.
+if (adzunaState.shapeOrder !== 2) { adzunaState.variantIdx = PREFERRED_VARIANT; adzunaState.shapeOrder = 2; adzunaState.variantSince = Date.now(); }
+adzunaState.variantIdx = Number.isInteger(adzunaState.variantIdx) && adzunaState.variantIdx < ADZUNA_VARIANTS.length ? adzunaState.variantIdx : PREFERRED_VARIANT;
 function saveAdzunaState() { try { fsx.writeFileSync(ADZUNA_STATE_FILE, JSON.stringify(adzunaState)); } catch (_) {} }
 function cleanError(text) { const t = (String(text).match(/<title>([^<]*)<\/title>/i) || [])[1]; return t ? t.trim() : String(text).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); }
 
-function adzunaUrl(phrase, where, variant) {
-  const url = new URL(`https://api.adzuna.com/v1/api/jobs/us/search/1`);
+function adzunaUrl(phrase, where, variant, opts = {}) {
+  const url = new URL(`https://api.adzuna.com/v1/api/jobs/us/search/${opts.page || 1}`);
   url.searchParams.set('app_id', APP_ID);
   url.searchParams.set('app_key', APP_KEY);
-  url.searchParams.set('what', phrase);
+  url.searchParams.set(opts.titleOnly ? 'title_only' : 'what', phrase);
   variant.build(url, where);
   if (variant.full) {
     url.searchParams.set('results_per_page', '50'); // Adzuna max per request — same API cost as 20
@@ -236,6 +300,7 @@ function mapAdzunaJob(j) {
     lat: Number.isFinite(Number(j.latitude)) && j.latitude != null ? Number(j.latitude) : undefined,
     lon: Number.isFinite(Number(j.longitude)) && j.longitude != null ? Number(j.longitude) : undefined,
     source: 'Adzuna',
+    fetchedAt: Date.now(),
   };
 }
 
@@ -246,21 +311,27 @@ function pausedError() {
 // The whole try-each-shape loop runs inside the one-at-a-time Adzuna queue, so when Adzuna
 // is down only the FIRST phrase tries every shape; all others see the pause and stop
 // without spending calls (before this, one refresh during an outage used 120 calls).
-function fetchOnePhrase(phrase, where) {
+function fetchOnePhrase(phrase, where, opts = {}) {
   return queueAdzunaCall(async () => {
     if (adzunaState.downUntil && Date.now() < adzunaState.downUntil) throw pausedError();
     // Once a day, go back to the preferred shape in case Adzuna fixed it.
-    const preferred = AREA_MODE === 'state' ? 2 : 0;
+    const preferred = PREFERRED_VARIANT;
     if (adzunaState.variantIdx !== preferred && Date.now() - (adzunaState.variantSince || 0) > 24 * 3600000) { adzunaState.variantIdx = preferred; adzunaState.variantSince = Date.now(); }
     let lastErr;
     for (let tries = 0; tries < ADZUNA_VARIANTS.length; tries++) {
       const idx = (adzunaState.variantIdx + tries) % ADZUNA_VARIANTS.length;
       if (!adzunaBudgetLeft(1)) throw new Error('Adzuna free-tier limit reached for now — showing your last saved results');
       try {
-        const data = await adzunaFetch(adzunaUrl(phrase, where, ADZUNA_VARIANTS[idx]));
+        const data = await adzunaFetch(adzunaUrl(phrase, where, ADZUNA_VARIANTS[idx], opts));
         if (idx !== adzunaState.variantIdx) { adzunaState.variantIdx = idx; adzunaState.variantSince = Date.now(); }
         adzunaState.lastOkAt = Date.now(); adzunaState.lastError = null; adzunaState.downUntil = 0; saveAdzunaState();
-        return (data.results || []).map(mapAdzunaJob);
+        let results = data.results || [];
+        // A full statewide page (50) means more exist: one more page for top lanes, budget allowing.
+        if (opts.morePages && ADZUNA_VARIANTS[idx].full && results.length >= 50 && adzunaBudgetLeft(1)) {
+          await sleep(ADZUNA_REQUEST_GAP_MS);
+          try { const d2 = await adzunaFetch(adzunaUrl(phrase, where, ADZUNA_VARIANTS[idx], { ...opts, page: 2 })); results = results.concat(d2.results || []); } catch (_) {}
+        }
+        return results.map(j => ({ ...mapAdzunaJob(j), foundBy: phrase }));
       } catch (e) {
         lastErr = e;
         if (e.status && e.status < 500 && e.status !== 429) break; // 4xx (bad key etc.) won't be fixed by another shape
@@ -279,7 +350,7 @@ function fetchOnePhrase(phrase, where) {
 // boolean OR support, so a lane with multiple alternative search phrases
 // (e.g. "NOC engineer" vs "network operations") needs one real request per
 // phrase. Results are merged and deduped by posting id, then capped at LANE_CAP.
-async function fetchLaneFromAdzuna(laneKey) {
+async function fetchLaneFromAdzuna(laneKey, isTop = false) {
   const lane = LANES[laneKey];
   if (!lane) throw new Error(`Unknown lane: ${laneKey}`);
   if (!APP_ID || !APP_KEY) {
@@ -287,7 +358,7 @@ async function fetchLaneFromAdzuna(laneKey) {
   }
 
   const phrases = Array.isArray(lane.what) ? lane.what : [lane.what];
-  const results = await Promise.all(phrases.map(p => fetchOnePhrase(p, lane.where)));
+  const results = await Promise.all(phrases.map(p => fetchOnePhrase(p, lane.where, { titleOnly: !!lane.titleOnly, morePages: isTop })));
 
   const seen = new Set();
   const merged = [];
@@ -305,7 +376,7 @@ async function fetchLaneFromAdzuna(laneKey) {
   return onTopic.slice(0, LANE_CAP);
 }
 
-async function getLane(laneKey, forceRefresh = false, ttl = CACHE_TTL_MS) {
+async function getLane(laneKey, forceRefresh = false, ttl = CACHE_TTL_MS, isTop = false) {
   const now = Date.now();
   const cached = cache[laneKey];
   if (!forceRefresh && cached && (now - cached.fetchedAt) < ttl) {
@@ -320,8 +391,8 @@ async function getLane(laneKey, forceRefresh = false, ttl = CACHE_TTL_MS) {
   if (cached && adzunaState.downUntil && now < adzunaState.downUntil) return { ...cached, fromCache: true, note: `Adzuna is failing (${adzunaState.lastError || 'error'}) — showing saved results; other sources are live` };
   if (cached && !adzunaBudgetLeft(phrases)) return { ...cached, fromCache: true, note: 'Adzuna free-tier limit near — showing saved results' };
   try {
-    const jobs = await fetchLaneFromAdzuna(laneKey);
-    const entry = { fetchedAt: now, jobs, area: AREA_MODE === 'radius' ? `${ADZUNA_AREA} + ${ADZUNA_RADIUS_KM} km` : LANES[laneKey].where };
+    const jobs = await fetchLaneFromAdzuna(laneKey, isTop);
+    const entry = { fetchedAt: now, jobs, area: ADZUNA_VARIANTS[adzunaState.variantIdx].id.startsWith('radius') ? `${ADZUNA_AREA} + ${ADZUNA_RADIUS_KM} km` : `${LANES[laneKey].where} statewide` };
     cache[laneKey] = entry; saveLaneCache(); delete laneFailures[laneKey];
     return { ...entry, fromCache: false };
   } catch (e) {
@@ -362,6 +433,7 @@ app.get('/api/jobs', async (req, res) => {
   try { mergeInto(out, (await sources.getExtraSources(false)).lanes, 'extraCount'); } catch (_) {}
   mergeInto(out, feeds.lanes(), 'feedCount');
   geo.enrichLanes(out);
+  catalog.consolidate(out, { partial: true });
   res.json({ lane: laneKey, ...out[laneKey] });
 });
 
@@ -379,7 +451,7 @@ app.get('/api/jobs/all', async (req, res) => {
       laneKeys.map(async (key) => {
         const isTop = top.includes(key);
         try {
-          const result = await getLane(key, forceRefresh && isTop, isTop ? CACHE_TTL_MS : LOWER_TTL_MS);
+          const result = await getLane(key, forceRefresh && isTop, isTop ? CACHE_TTL_MS : LOWER_TTL_MS, isTop);
           return [key, { label: LANES[key].label, tier: isTop ? 'top' : 'lower', ...result }];
         } catch (err) {
           return [key, { label: LANES[key].label, tier: isTop ? 'top' : 'lower', error: err.message, jobs: [] }];
@@ -392,7 +464,10 @@ app.get('/api/jobs/all', async (req, res) => {
     try { mergeInto(out, (await sources.getExtraSources(forceRefresh)).lanes, 'extraCount'); }
     catch (e) { console.error('Extra sources failed:', e.message); }
     mergeInto(out, feeds.lanes(), 'feedCount');
+    // Older cached Adzuna jobs have no fetchedAt: use the lane's fetch time.
+    Object.values(out).forEach(l => (l.jobs || []).forEach(j => { if (!j.fetchedAt && l.fetchedAt) j.fetchedAt = l.fetchedAt; }));
     geo.enrichLanes(out);
+    catalog.consolidate(out);
     res.json(out);
   } catch (err) {
     res.status(502).json({ error: err.message });
@@ -460,6 +535,65 @@ app.post('/api/prep', async (req, res) => {
   } catch (e) { bizErr(res, e); }
 });
 
+// ===== AI job analysis (spec §6) =====
+// The baseline score comes from match.js (deterministic). The AI reads the actual posting against
+// the VERIFIED profile from profile.js (never the browser's copy) and explains fit, gaps and next steps.
+// Haiku through aibudget.js (monthly cap). Cached 24 h per job text so a double click costs nothing.
+const ANALYZE_SYSTEM = `You analyze one job posting for one job seeker against his VERIFIED profile. Return ONLY a JSON object, no prose, no code fences:
+{"category": "<exactly one of: Strong match | Good match | Possible match | Weak match | Not suitable>",
+ "overall": "<2-3 sentences: overall compatibility>",
+ "reasoning": "<3-5 sentences explaining the category, citing specific lines of the posting>",
+ "relevantExperience": ["<his verified experience that applies, each tied to a posting requirement>"],
+ "matchingSkills": ["<skills in the posting he has verified>"],
+ "missing": [{"item": "<requirement>", "status": "<Not confirmed | Required certification not currently active | Not held>", "required": <true|false|null>}],
+ "salary": "<one sentence vs his target range>",
+ "geography": "<one sentence: location, arrangement, Massachusetts eligibility>",
+ "concerns": ["<things to check before applying>"],
+ "recommendation": "<one sentence: prioritize applying | worth applying | review requirements | low priority | do not prioritize, and why>",
+ "application": null OR {"resume": "<exactly one of the resume names given>", "resumeWhy": "<one sentence>",
+   "resumeImprovements": ["<3-5 truthful edits: reorder, reword in the posting's language, emphasize>"],
+   "emphasize": ["<3-5 experiences to lead with>"],
+   "interviewQuestions": ["<5 likely questions for THIS role>"],
+   "outreach": "<recruiter message, 70-110 words, first person, plain, no clichés>"}}
+Hard rules:
+- Use ONLY the verified profile. Never invent experience, employers, dates, numbers, tools, certifications, education or accomplishments.
+- Certifications he holds only as inactive/expired must never be presented as active. If a posting requires an active one, list it under "missing" with status "Required certification not currently active".
+- Skills not in the profile (e.g. BGP, OSPF, EIGRP, STP, CCNP, wireless design, Python) are "Not confirmed" — not confirmed deficiencies and never claimed.
+- He has no degree. If one is required, list it as "Not held".
+- "application" is an object ONLY for Strong match or Good match; otherwise null.
+- Keep the baseline score in mind; you may disagree, but say why in "reasoning".`;
+const analyzeCache = new Map();
+app.post('/api/analyze', async (req, res) => {
+  const { job = {}, baseline = {}, resumeNames = [], prefs = {} } = req.body || {};
+  if (!job.title || typeof job.title !== 'string') return res.status(400).json({ error: 'Missing job' });
+  const posting = clip(job.fullText || job.text || job.description, 12000);
+  const names = (Array.isArray(resumeNames) ? resumeNames : []).map(r => clip(r, 80)).filter(Boolean).slice(0, 10);
+  const salaryMin = Number(prefs.salaryMin) || profile.DEFAULT_PREFS.salaryMin, salaryMax = Number(prefs.salaryMax) || profile.DEFAULT_PREFS.salaryMax;
+  const cacheKey = require('crypto').createHash('sha1').update([job.id, job.title, posting, names.join('|'), salaryMin, salaryMax].join('\u0001')).digest('hex');
+  const hit = analyzeCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 86400000 && req.body.force !== true) return res.json({ ...hit.data, fromCache: true });
+  const ask = [
+    `VERIFIED PROFILE:\n${profile.profileText()}`,
+    `TARGET: $${salaryMin.toLocaleString()}–$${salaryMax.toLocaleString()} full-time, anywhere in Massachusetts, on-site or hybrid (remote OK if Massachusetts residents qualify).`,
+    `RESUME VERSIONS: ${names.join(' | ') || 'General IT'}`,
+    `BASELINE SCORE (rules-based): ${Number(baseline.pct) || 0}% — ${clip(baseline.category, 30)}\n${(Array.isArray(baseline.breakdown) ? baseline.breakdown : []).slice(0, 6).map(b => `${clip(b.label, 40)}: ${Number(b.points) || 0}/${Number(b.weight) || 0} — ${clip(b.why, 200)}`).join('\n')}`,
+    `JOB:\nTitle: ${clip(job.title, 200)}\nCompany: ${clip(job.company, 120)}\nLocation: ${clip(job.location, 120)}\nArrangement: ${clip(job.workType, 20)}\nPay: ${job.salaryMin || job.salaryMax ? `${Number(job.salaryMin) || ''}–${Number(job.salaryMax) || ''}${job.salaryPredicted ? ' (estimate)' : ''}` : 'not listed'}\nEmployment: ${clip(job.contractType || job.contractTime, 30) || 'not stated'}\n\nPosting text:\n${posting || '(only the title is available — say so and keep the analysis cautious)'}`,
+  ].join('\n\n---\n\n');
+  try {
+    const text = await aibudget.ai({ system: ANALYZE_SYSTEM, ask, maxTokens: 2200, searches: 0, purpose: 'job-analysis' });
+    const out = parseJsonLoose(text);
+    if (!out) return res.status(502).json({ error: 'Could not read the AI response — try again.' });
+    const CATS = ['Strong match', 'Good match', 'Possible match', 'Weak match', 'Not suitable'];
+    if (!CATS.includes(out.category)) out.category = clip(baseline.category, 30) && CATS.includes(baseline.category) ? baseline.category : 'Possible match';
+    if (!['Strong match', 'Good match'].includes(out.category)) out.application = null;
+    if (out.application && names.length && !names.includes(out.application.resume)) out.application.resume = names[0];
+    const data = { analysis: out, at: new Date().toISOString(), model: aibudget.MODEL, budget: aibudget.budgetStatus() };
+    analyzeCache.set(cacheKey, { at: Date.now(), data });
+    if (analyzeCache.size > 300) analyzeCache.delete(analyzeCache.keys().next().value);
+    res.json(data);
+  } catch (e) { bizErr(res, e); }
+});
+
 // One-glance health: is each source working, and how old is the newest posting?
 function adzunaHealth() {
   const newest = Object.values(cache).reduce((m, e) => Math.max(m, ...(e.jobs || []).map(j => new Date(j.created).getTime() || 0)), 0) || null;
@@ -467,6 +601,21 @@ function adzunaHealth() {
     pausedUntil: adzunaState.downUntil && adzunaState.downUntil > Date.now() ? adzunaState.downUntil : null,
     shape: ADZUNA_VARIANTS[adzunaState.variantIdx].label, newestPosting: newest, usage: adzunaCounts(), limits: ADZUNA_LIMITS };
 }
+// ===== Catalog: freshness, link checks, source quality (spec §9) =====
+// Check one job's application link. Only URLs the sources returned can be checked (no open proxy).
+app.post('/api/verify', async (req, res) => {
+  const id = String((req.body && req.body.id) || '').slice(0, 200);
+  if (!id) return res.status(400).json({ error: 'Missing job id' });
+  try { res.json(await catalog.verify(id)); }
+  catch (e) { res.status(e.status || 502).json({ error: e.message }); }
+});
+// Freshness for saved jobs, even after they drop off the board: /api/catalog/status?ids=a,b
+app.get('/api/catalog/status', (req, res) => {
+  const ids = String(req.query.ids || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 300);
+  res.json({ jobs: catalog.statusFor(ids) });
+});
+app.get('/api/sources/quality', (req, res) => res.json({ sources: catalog.quality(), last: catalog.lastStats() }));
+
 // Home location for "miles away" on job cards (HOME_LOCATION, default Randolph, MA).
 app.get('/api/geo/home', (req, res) => res.json(geo.status()));
 
@@ -481,6 +630,8 @@ app.get('/api/health', (req, res) => {
     boards: { count: (st.boards || []).length, errors: (st.boards || []).filter(b => b.error).length },
     feeds: fs_,
     geo: geo.status(),
+    catalog: catalog.lastStats(),
+    quality: catalog.quality(),
   });
 });
 
@@ -533,32 +684,33 @@ app.post('/api/ats/jobs', async (req, res) => {
 // Anthropic API, unlike Adzuna's free tier. Postings search results are
 // cached for 12 hours so repeat clicks (or accidental double-clicks) don't
 // re-trigger a paid search each time.
-const LANE_ID_LIST = 'noc, field, cyber, e911, desktop, ngo, mdcs, bmet, healthit, cloudsec, clinapp, netqeng, ophth';
+const LANE_ID_LIST = 'netqeng, noc, infra, voip, netadmin, field, cyber, e911, desktop, ngo, mdcs, bmet, healthit, cloudsec, clinapp, ophth';
 
 const SCOUT_SYSTEM_PROMPT = `You are "Scout," a career-niche advisor for Dulex Cherenfant, a Boston-area IT/field-service professional, embedded in his personal job search dashboard.
 
 BACKGROUND (ground every answer in this — never generic advice):
 - 15+ years IT: NOC Engineer at Comtech (8 yrs, NG911/VoIP mission-critical infrastructure for Massachusetts, SolarWinds, 99%+ SLA), Security Analyst at BCS 365 (Microsoft Sentinel, CrowdStrike Falcon, Qualys — vulnerability analysis, incident investigation), TechOps Engineer at VMware (datacenter/R&D infra), currently Field Service Engineer (contract via Resourceful Inc.) servicing Zeiss CIRRUS OCT/HFA diagnostic instruments under FDA-regulated change-control procedures across New England.
 - Zeiss specifics: Windows 10→11 upgrades on FDA-regulated CIRRUS OCT and HFA instruments across MA, CT, VT, NH, RI, ME; pre-upgrade backup to network storage or external disk, post-upgrade restore and verification; pre/post checks including DICOM/PACS connectivity and network segmentation; work scheduled around clinic hours; photo-verified audit trail per device. This contract is ending soon — replacing that income is the priority.
-- Other skills: Active Directory lifecycle and MFA, AD domain migration, Windows Server/M365, Windows 95-11, macOS, PowerShell (desktop support roles), WDS/MDT/CloneZilla/Ghost imaging, XP→Win7 migration planning, GroupWise→Outlook migration, Cisco CUCM phone provisioning, Linux daily (RHEL/CentOS/Ubuntu/Kali), VMware ESXi/vSphere, Azure VM right-sizing, AWS and Google Cloud (hands-on, personal lab), Node.js apps on Railway/Supabase, Cisco IOS/OSPF/BGP, Extreme OS, Fortinet firewalls, Trend Micro, Barracuda, Nessus, Symantec Endpoint Encryption, ticketing in ServiceNow/Remedy/BMC Footprints/Track-IT/Autotask, OMON and Motorola CallWorks for 911 call data, datacenter racking/cabling, vendor selection, mentoring junior staff, security incident documentation for audits. Earlier roles: Bed Bath & Beyond, Rue La La, Harvard School of Public Health, US DOT (desktop/help desk).
-- Confirmed gaps (never claim these): Python scripting, wireless/WLAN deployment, formal team management, bachelor's degree. Spanish is basic understanding only.
+- Other skills: Active Directory lifecycle and MFA, AD domain migration, Windows Server/M365, Windows 95-11, macOS, PowerShell (desktop support roles), WDS/MDT/CloneZilla/Ghost imaging, XP→Win7 migration planning, GroupWise→Outlook migration, Cisco CUCM phone provisioning, Linux daily (RHEL/CentOS/Ubuntu/Kali), VMware ESXi/vSphere, Azure VM right-sizing, AWS and Google Cloud (hands-on, personal lab), Node.js apps on Railway/Supabase, Cisco IOS routers and switches (VLANs, trunk ports), Extreme Networks, Fortinet firewalls, Trend Micro, Barracuda, Nessus, Symantec Endpoint Encryption, ticketing in ServiceNow/Remedy/BMC Footprints/Track-IT/Autotask, OMON and Motorola CallWorks for 911 call data, datacenter racking/cabling, vendor selection, mentoring junior staff, security incident documentation for audits. Earlier roles: Bed Bath & Beyond, Rue La La, Harvard School of Public Health, US DOT (desktop/help desk).
+- Confirmed gaps (never claim these): OSPF, BGP, EIGRP, STP, CCNP, Python scripting, wireless/WLAN deployment, formal team management, bachelor's degree. Spanish is basic understanding only.
 - Target companies already on his list (don't re-suggest as new): Ophthalmic Instrument Co. (Avon MA), Heidelberg Engineering (Franklin MA), Optos (Marlborough MA), Topcon Healthcare, CodexIT, ERC Networks (warm contact), Sodexo HTM, DAS Health, IT Support RI, Lombart Instrument, CloudWave, Mass General Brigham, Boston Medical Center, Claroty/Asimily/Armis/Ordr, IQVIA MedTech, Field Nation.
 - Certifications (previously held/lapsed): CompTIA Security+, Network+, A+, Cisco CCNA, Microsoft Azure Fundamentals, AZ-500/Azure Security Engineer Associate (Entra ID, RBAC, PIM, Conditional Access, Key Vault, Defender for Cloud, Sentinel/KQL). Currently studying CySA+.
 - No bachelor's degree — two years of general college coursework plus an in-person IT program, no degree conferred.
 - Languages: English and French fluent, Haitian Creole; basic Spanish. Based in Randolph, MA.
 - Also a solo software founder running several live products for the Haitian diaspora, with a large Facebook audience across Boston/Miami/NYC/Montreal/Haiti. Prefers async/inbound work over outbound or in-person sales.
-- Target: $80K+ where the lane supports it, Massachusetts/New England, on-site or hybrid.
+- Target: $85K–$105K, full-time, anywhere in Massachusetts, on-site or hybrid. Priority roles: Network Engineer, Network Operations Engineer, Network Infrastructure Engineer, Senior NOC Engineer / NOC Engineer II–III; then Network Administrator, Telecom/VoIP Engineer, Infrastructure Operations; then Systems Administrator, Network Security Engineer. Do not push help desk roles.
 
-THE DASHBOARD'S 13 LANES (use these exact laneId values when returning postings, nothing else — don't re-suggest these as "new" niches, build on them or go genuinely further): ${LANE_ID_LIST}
+THE DASHBOARD'S LANES (use these exact laneId values when returning postings, nothing else — don't re-suggest these as "new" niches, build on them or go genuinely further): ${LANE_ID_LIST}
 
 You operate in two modes depending on what's asked:
 1. CONVERSATIONAL — answer questions about fit, demand, strategy, or new niche combinations. Use web search for anything checkable (demand, employers, current postings) rather than guessing. Keep answers tight: 2-4 short paragraphs or a short list, ending with one concrete next action. No filler, no "as an AI" disclaimers, no restating his bio back to him.
-2. POSTINGS SEARCH — when explicitly asked to find/return current postings as JSON, search the web for 10 to 15 REAL, CURRENTLY OPEN postings spread across as many of the 13 lanes above as you can find real openings for — aim for breadth across lanes, not just depth in one or two. Only include a posting if you found a real URL via search — never invent one. Respond with ONLY a raw JSON array in that case, no markdown fences, no other text. Schema per item: {"laneId": "...", "laneTitle": "2-4 word label", "title": "...", "company": "...", "meta": "salary/work-arrangement, a few words", "url": "...", "desc": "1-2 sentences, second person, specific to his background", "postedDate": "Mon DD, YYYY — today"}`;
+2. POSTINGS SEARCH — when explicitly asked to find/return current postings as JSON, search the web for 10 to 15 REAL, CURRENTLY OPEN postings spread across as many of the lanes above as you can find real openings for — aim for breadth across lanes, not just depth in one or two. Only include a posting if you found a real URL via search — never invent one. Respond with ONLY a raw JSON array in that case, no markdown fences, no other text. Schema per item: {"laneId": "...", "laneTitle": "2-4 word label", "title": "...", "company": "...", "meta": "salary/work-arrangement, a few words", "url": "...", "desc": "1-2 sentences, second person, specific to his background", "postedDate": "Mon DD, YYYY — today"}`;
 
 let cachedPostings = null; // { items, refreshedAt } — in-memory, cleared on server restart
 const POSTINGS_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
 async function callScout(messages, maxTokens, maxSearches, system = SCOUT_SYSTEM_PROMPT) {
+  aibudget.guard(maxSearches * aibudget.SEARCH_COST + 0.05);
   const apiRes = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -582,6 +734,7 @@ async function callScout(messages, maxTokens, maxSearches, system = SCOUT_SYSTEM
     throw new Error(`Anthropic API error ${apiRes.status}: ${text.slice(0, 300)}`);
   }
   const data = await apiRes.json();
+  try { aibudget.record(data.model || 'claude-sonnet-5', data.usage, 'scout'); } catch (_) {}
   const textBlocks = (data.content || []).filter(b => b.type === 'text').map(b => b.text);
   return textBlocks.join('\n\n').trim();
 }
@@ -627,7 +780,7 @@ app.post('/api/scout', async (req, res) => {
       || "Couldn't generate a response — try rephrasing.";
     res.json({ reply });
   } catch (err) {
-    res.status(502).json({ error: err.message });
+    res.status(err.budget ? 402 : 502).json({ error: err.message });
   }
 });
 
@@ -635,7 +788,7 @@ app.post('/api/scout', async (req, res) => {
 // Scout research costs a few cents per run (web search + generation); cached 12h per focus.
 // All business AI calls run on Haiku 5.5 through aibudget.js (monthly cap, default $1).
 const aibudget = require('./aibudget');
-const bizErr = (res, e) => res.status(e.budget ? 402 : 502).json({ error: e.message, budget: aibudget.budgetStatus() });
+const bizErr = (res, e) => res.status(e.budget ? 402 : 502).json({ error: String(e.message || 'AI request failed').replace(/sk-ant-[\w-]+/g, '[key]'), budget: aibudget.budgetStatus() });
 app.get('/api/niche/budget', (req, res) => res.json(aibudget.budgetStatus()));
 app.post('/api/niche/discover', async (req, res) => {
   try { res.json(await niche.discover(null, String(req.body.focus || '').slice(0, 120), req.body.forceRefresh === true)); }
@@ -674,6 +827,14 @@ app.post('/api/niche/hot/check', async (req, res) => {
   catch (e) { bizErr(res, e); }
 });
 niche.startHotScanner(!!ANTHROPIC_API_KEY);
+
+// Errors never send stack traces or secrets to the browser.
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' });
+  if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+  console.error('Unhandled error:', err && err.message);
+  res.status(500).json({ error: 'Server error' });
+});
 
 app.listen(PORT, () => {
   console.log(`Job board API listening on port ${PORT}`);

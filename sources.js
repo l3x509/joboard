@@ -23,19 +23,28 @@ const UA = { 'User-Agent': 'OpsBoard personal job dashboard (single user)' };
 // Lane classification by title. Order matters: most specific lane first.
 // ---------------------------------------------------------------------------
 const LANE_RULES = [
+  // Network lanes first (spec lanes A–E). A title can match several lanes; the first is its primary.
+  ['voip', /\b(voip|voice (network )?engineer|unified communications|\buc engineer|telecom(munications)? (network )?(engineer|operations engineer)|cisco voice|telephony engineer)\b/i],
+  ['netadmin', /\b(network (systems |support )?administrator|network admin|it network administrator)\b/i],
+  ['netqeng', /\b(network (\w+ )?(engineer|technician|specialist)|cisco engineer|network infrastructure)\b/i],
+  ['noc', /\b(noc|network operations|network monitoring|it operations)\b/i],
+  ['infra', /\b(infrastructure (engineer|operations|support|specialist|technician|administrator|analyst)|systems? infrastructure|it infrastructure|systems administrator|system administrator|sysadmin)\b/i],
+  ['e911', /\b(911|ng911|e911|psap|emergency communications)\b/i],
   ['ophth', /\b(ophthalm\w*|optometr\w*|retina\w*|oct|eye ?care|optical coherence)\b/i],
   ['mdcs', /((medical device|biomed\w*|bmet|clinical engineer\w*|iomt|htm|healthcare technology)[\s\S]{0,40}(security|cyber\w*))|((security|cyber\w*)[\s\S]{0,40}(medical device|iomt|clinical|healthcare))/i],
   ['bmet', /\b(biomedical|bmet|clinical engineer\w*|htm technician|healthcare technology management|imaging (service|engineer|technician)|imaging equipment (technician|specialist))\b/i],
-  ['e911', /\b(911|ng911|e911|psap|emergency communications)\b/i],
   ['field', /\b(field (service|engineer|technician|support|application)|service engineer|customer service engineer|service technician|installation (engineer|technician)|on-?site (technician|engineer|support)|depot technician)\b/i],
   ['cloudsec', /\b(cloud security|azure security|aws security|cloud (infrastructure|platform) security)\b/i],
   ['cyber', /\b(soc analyst|security (analyst|engineer|operations|specialist|administrator)|cyber ?security|vulnerability|incident response|threat (detection|analyst)|information security)\b/i],
   ['healthit', /\b(epic|ehr|emr|pacs|dicom|hl7|clinical (systems|informatics|application analyst)|healthcare it|health it|hospital it|informatics)\b/i],
   ['clinapp', /\b(clinical (application|applications) specialist|application(s)? specialist|clinical specialist|implementation (engineer|specialist)|deployment engineer|customer success engineer|solutions engineer)\b/i],
-  ['netqeng', /\b(network (engineer|administrator|technician|specialist)|network infrastructure)\b/i],
-  ['noc', /\b(noc|network operations|systems administrator|system administrator|sysadmin|it operations|infrastructure (engineer|technician|specialist))\b/i],
   ['desktop', /\b(desktop support|help ?desk|service desk|end.user (support|computing)|it support|technical support (specialist|engineer|technician|analyst)|it technician|deskside|field technician|deployment technician|refresh technician|imac technician)\b/i],
 ];
+// Every lane a title fits, primary first. A job found by one lane can show in all of these.
+function classifyLanes(title) {
+  const t = title || '';
+  return LANE_RULES.filter(([, re]) => re.test(t)).map(([k]) => k);
+}
 function classifyLane(title) {
   const t = title || '';
   const hit = LANE_RULES.find(([, re]) => re.test(t));
@@ -91,6 +100,7 @@ function shape({ id, title, company, location, created, url, text, source, contr
     salaryPredicted: false,
     category: null,
     source,
+    fetchedAt: Date.now(),
   };
 }
 
@@ -112,7 +122,9 @@ async function getJson(url) {
 // ---------------------------------------------------------------------------
 // The Muse
 // ---------------------------------------------------------------------------
-const MUSE_LOCATIONS = ['Boston, MA', 'Cambridge, MA', 'Worcester, MA', 'Providence, RI', 'Hartford, CT', 'Manchester, NH', 'Portland, ME', 'Burlington, VT', 'Flexible / Remote'];
+// Massachusetts cities across every region (east, Metro West, central, north, south coast, west, Cape),
+// then the rest of New England. The Muse filters by city name only.
+const MUSE_LOCATIONS = ['Boston, MA', 'Cambridge, MA', 'Waltham, MA', 'Burlington, MA', 'Framingham, MA', 'Quincy, MA', 'Worcester, MA', 'Lowell, MA', 'Springfield, MA', 'Pittsfield, MA', 'New Bedford, MA', 'Fall River, MA', 'Hyannis, MA', 'Providence, RI', 'Hartford, CT', 'Manchester, NH', 'Portland, ME', 'Burlington, VT', 'Flexible / Remote'];
 const MUSE_CATEGORIES = ['Computer and IT', 'Healthcare', 'Installation, Maintenance, and Repairs', 'Science and Engineering', 'Data and Analytics', 'IT'];
 const MUSE_PAGES = 10; // 20 per page, newest first
 
@@ -335,4 +347,4 @@ function sourcesStatus() {
   };
 }
 
-module.exports = { titlePlaceOk, getExtraSources, sourcesStatus, targetJobs, discoverCompany, fetchBoards, byLane, ATS, classifyLane, locationOk };
+module.exports = { classifyLanes, titlePlaceOk, getExtraSources, sourcesStatus, targetJobs, discoverCompany, fetchBoards, byLane, ATS, classifyLane, locationOk };
